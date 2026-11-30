@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.1 (unreleased)
+## 0.3.1 (2026-11-30)
 
 ### Comfy Registry scan
 - The topic pages in `docs/` (tokens, wedges, EXR metadata, profiler,
