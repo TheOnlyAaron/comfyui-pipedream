@@ -51,7 +51,14 @@ class PDSound:
                 "volume": ("FLOAT", {
                     "default": settings.get("sound.volume"), "min": 0.0, "max": 1.0, "step": 0.05,
                 }),
-                "custom_url": ("STRING", {"default": ""}),
+                "custom_url": ("STRING", {
+                    "default": "",
+                    "tooltip": "custom URL: a sound file on this ComfyUI server. A path under "
+                               "the pack's web folder (sounds/error.wav), or a ComfyUI route "
+                               "such as /api/view?type=input&filename=done.wav for a file in "
+                               "ComfyUI's input folder. Other sites are not played (the chime "
+                               "plays instead).",
+                }),
                 "when_cached": ("BOOLEAN", {
                     "default": False,
                     "tooltip": "node reached: also play when this node is "

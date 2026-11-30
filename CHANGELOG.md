@@ -25,6 +25,11 @@
   environment variable"). The settings summary, token panel and sidecar
   `sources` name the pointer file used
 - Pipedream reads no environment variables and starts no programs
+- PD Sound's `custom URL` only plays files from the ComfyUI server itself: a
+  path under the pack's web folder, or a ComfyUI route such as
+  `/api/view?type=input&filename=done.wav` for a file in the input folder.
+  A link to another site plays the chime instead, so a shared workflow
+  can't make the browser fetch from elsewhere
 - [Pipeline integration](docs/pipeline.md): connecting ftrack, Flow,
   Deadline or a publish tool through settings, sidecars, EXR metadata and
   ComfyUI's own API, without a script-running node

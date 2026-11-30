@@ -23,7 +23,7 @@ Plays a sound in the browser when its point in the graph runs, or when the whole
 - `enabled` turns the node off.
 
 ### Sounds
-- `chime`, `happy`, `sad`, `ding`, `beeps`, `alert` are short WAV files shipped with the pack (`web/sounds/`), played by the browser. `custom URL` plays a file from `custom_url` (shown only for that choice).
+- `chime`, `happy`, `sad`, `ding`, `beeps`, `alert` are short WAV files shipped with the pack (`web/sounds/`), played by the browser. `custom URL` plays a file from `custom_url` (shown only for that choice). It must be on the ComfyUI server: a path under the pack's web folder (`sounds/error.wav`), or a file in ComfyUI's input folder through ComfyUI's own route, `/api/view?type=input&filename=done.wav` (add `&subfolder=sounds` for `input/sounds/`). Links to other sites aren't played, so a shared workflow can't make the browser fetch from elsewhere; the chime plays instead.
 - Each node has its own `sound` and `volume`.
 - Sounds play in the browser tab that queued the run.
 
@@ -47,7 +47,7 @@ Plays a sound in the browser when its point in the graph runs, or when the whole
 | `play_when` | node reached, queue finished | `node reached` | required |  |
 | `sound` | chime, happy, sad, … (7 choices) | `chime` | required |  |
 | `volume` | FLOAT | `0.6` | required |  |
-| `custom_url` | STRING | `""` | required |  |
+| `custom_url` | STRING | `""` | required | custom URL: a sound file on this ComfyUI server. A path under the pack's web folder (sounds/error.wav), or a ComfyUI route such as /api/view?type=input&filename=done.wav for a file in ComfyUI's input folder. Other sites are not played (the chime plays instead). |
 | `when_cached` | BOOLEAN | false | required | node reached: also play when this node is skipped because its result is cached. |
 | `error_tone` | BOOLEAN | true | required |  |
 | `value` | any |  | optional |  |

@@ -58,12 +58,19 @@ function playBuiltIn(name, volume, delay = 0) {
 }
 
 /**
- * Resolve a custom sound URL.  Absolute URLs and root-relative paths are
- * used as-is; anything else is resolved against this extension's web dir
- * (e.g. "sounds/done.wav").
+ * Resolve a custom sound URL, or null when it isn't on this ComfyUI server.
+ * Relative paths resolve against this extension's web folder
+ * ("sounds/done.wav"); root-relative paths are ComfyUI's own routes
+ * ("/api/view?type=input&filename=done.wav").  Other sites are never
+ * fetched, so a workflow can't make the browser reach out anywhere else.
  */
-function resolveSoundUrl(url) {
-    return new URL(url, import.meta.url).href;
+export function resolveSoundUrl(url, base = import.meta.url) {
+    try {
+        const resolved = new URL(url, base);
+        return resolved.origin === new URL(base).origin ? resolved.href : null;
+    } catch {
+        return null;
+    }
 }
 
 /** Play the sound described by node settings (or the error tone) after `delay` seconds. */
@@ -74,8 +81,13 @@ export function playSound(settings, isError = false, delay = 0) {
 
     const url = String(settings.custom_url || "").trim();
     if (settings.sound === "custom URL" && url) {
+        const href = resolveSoundUrl(url);
+        if (!href) {
+            console.warn(`[Pipedream] PD Sound plays files from this ComfyUI only; using the chime instead of ${url}`);
+            return playBuiltIn("chime", volume, delay);
+        }
         const play = () => {
-            const audio = new Audio(resolveSoundUrl(url));
+            const audio = new Audio(href);
             audio.volume = Math.max(0, Math.min(1, volume));
             audio.play().catch((err) => {
                 console.warn("[Pipedream] Could not play custom sound, using the chime:", err);
