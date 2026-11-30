@@ -1,5 +1,8 @@
 # Kept in git, left out of the registry package (see .gitignore for the rest).
-tests/
-.github/
-tools/
-docs/
+# comfy-cli reads these with gitignore rules: a pattern without a leading "/"
+# matches at any depth ("docs/" would also drop web/docs/, the node help pages),
+# so every entry is anchored to the repository root.
+/tests/
+/.github/
+/tools/
+/docs/

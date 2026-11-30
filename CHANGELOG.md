@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2 (2026-11-30)
+
+### Fix
+- The node help pages are back in the registry package. 0.3.1 left out
+  `web/docs/` by mistake: comfy-cli reads `.comfyignore` with gitignore
+  rules, where `docs/` matches a `docs` folder at any depth. Every entry is
+  now anchored to the repository root (`/docs/`), and a test checks it
+
 ## 0.3.1 (2026-11-30)
 
 ### Comfy Registry scan
