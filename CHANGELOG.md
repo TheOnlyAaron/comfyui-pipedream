@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-11-30)
 
 ### License
 - From 0.3.0, PipeDream is licensed under the Apache License 2.0 with the
