@@ -11,7 +11,9 @@ Plays a sound in the browser when its point in the graph runs, or when the whole
 
 [04 Sound](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/04_sound) has an inline `ding`, a `chime` at the end of the queue, and the error buzzer.
 
-<!-- media: clip, 10 s: an inline ding partway through a run, then the chime at the end -->
+![PD Sound: a sound each time the node is reached, and a chime when the whole queue finishes](media/PDSound_demo.gif)
+
+The clip has no sound as a GIF: [play it with sound](media/PDSound_demo.mp4).
 
 ## How it works
 

@@ -13,6 +13,8 @@ Applies an OpenColorIO display/view transform, such as the ACES output transform
 
 ![OCIO transform, display and LUT chain](media/group_ocio.png)
 
+![OCIO: an EXR loaded as is or as sRGB, a manual transform, and an ACES workflow with working and display colour spaces](media/PDOCIO_demo.gif)
+
 ## How it works
 - **config** works as on [PD OCIO Transform](https://github.com/theonlyaaron/comfyui-pipedream/blob/main/web/docs/PDOCIOTransform.md): `$OCIO environment`, the built-in ACES configs, or `custom file` with `config_path`.
 - `view` follows `display`: the list changes when you change the display.

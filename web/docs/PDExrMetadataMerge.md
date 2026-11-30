@@ -13,6 +13,8 @@ Combines up to 8 EXR metadata streams into one, frame by frame, later inputs win
 
 ![Merge into PD Save and PD EXR Metadata Get](media/group_metadata.png)
 
+![EXR metadata: shown by PD Load, read with PD EXR Metadata Get, set with the context nodes, merged and written back out by PD Save](media/PDExrMetadata_demo.gif)
+
 ## How it works
 - **Inputs:** up to 8 streams, from PD Load, a context node, PD Profiler or another merge. A spare input appears after the highest connected one.
 - **Order matters:** later inputs win on the same attribute name.

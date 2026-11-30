@@ -13,6 +13,8 @@ Lists an EXR metadata stream on the node and outputs one attribute's value. Use 
 
 ![Metadata nodes](media/group_metadata.png)
 
+![EXR metadata: shown by PD Load, read with PD EXR Metadata Get, set with the context nodes, merged and written back out by PD Save](media/PDExrMetadata_demo.gif)
+
 ## How it works
 
 ### The listing

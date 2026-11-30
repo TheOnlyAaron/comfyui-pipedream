@@ -13,7 +13,7 @@ Loads an image, an image sequence or a video from any local or network path, and
 
 ![PD Load to PD Save to read back](media/group_load_save.png)
 
-![Loading a file: drop it for a relative path, switch to absolute and paste a path, then Copy Path to open it elsewhere](media/PDLoad_how_to_load.gif)
+![PD Load: drag and drop, relative and absolute paths, pasting a path, the details panel, video and image sequences](media/PDLoad_demo.gif)
 
 ## How it works
 

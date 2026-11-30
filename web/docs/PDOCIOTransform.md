@@ -13,6 +13,8 @@ Converts an image between two OpenColorIO colourspaces, optionally through a loo
 
 ![OCIO transform, display and LUT chain](media/group_ocio.png)
 
+![OCIO: an EXR loaded as is or as sRGB, a manual transform, and an ACES workflow with working and display colour spaces](media/PDOCIO_demo.gif)
+
 ## How it works
 - **config:** `$OCIO environment` (the config in the `OCIO` variable, else the built-in ACES studio config), `ACES studio (built-in)`, `ACES cg (built-in)`, or `custom file` (then `config_path` is shown).
 - **Dropdowns** follow the selected config. Aliases and roles (`scene_linear`, `srgb_tx`) work, and names are checked when you queue.

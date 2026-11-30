@@ -15,7 +15,7 @@ Runs the graph once per row of inputs. Each row pairs an input of any type (an i
 
 ![PD Wedge into PD Save](media/group_wedge_save.png)
 
-<!-- media: clip, 10 s: Run on a three-row wedge queueing three jobs -->
+![PD Wedge into PD Save: several outputs in one run, preview outputs, and a token per row](media/PDWedge_demo.gif)
 
 ## How it works
 
