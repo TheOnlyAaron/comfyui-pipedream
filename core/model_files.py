@@ -523,12 +523,41 @@ def vae_family(tensors: dict) -> tuple[str, int]:
     return "", 0
 
 
+# ComfyUI's ``memory_used_encode`` per family (comfy/sd.py), as bytes per value of the
+# VAE's dtype for *t* frames of *h* x *w* pixels (one batch item; images have t = 1).
+VAE_ENCODE = {
+    "KL": lambda t, h, w: 1767 * h * w,
+    "Flux 2": lambda t, h, w: 1767 * h * w,
+    "Wan 2.1": lambda t, h, w: (1500 if t <= 4 else 6000) * h * w,
+    "Wan 2.2": lambda t, h, w: 3300 * h * w,
+    "Qwen-Image 2.1": lambda t, h, w: 600 * h * w,
+    "LTX-Video": lambda t, h, w: 80 * max(t, 7) * h * w,
+    "LTX 2.4": lambda t, h, w: 80 * max(t, 7) * h * w,
+    "HunyuanVideo": lambda t, h, w: 1400 * min(9, t) * h * w,
+    "HunyuanVideo 1.5": lambda t, h, w: 1400 * 9 * h * w,
+    "CogVideoX": lambda t, h, w: 1400 * max(1, t) * h * w,
+    "Hunyuan Image 2.1": lambda t, h, w: 700 * h * w,
+    "Hunyuan refiner": lambda t, h, w: 2800 * h * w,
+}
+
+
 class VaeInfo(dict):
     """
     Keys: ``family`` ("" when unknown), ``latent_channels``, ``spatial``,
     ``temporal``, ``dtype_bytes``, ``stored_bytes``, ``loaded_bytes``.
-    Call ``decode_bytes(latent_shape)`` for ComfyUI's decode memory.
+    Call ``decode_bytes(latent_shape)`` for ComfyUI's decode memory and
+    ``encode_bytes(frames, height, width)`` for its encode memory.
     """
+
+    def encode_bytes(self, frames, height, width) -> float | None:
+        """ComfyUI's encode memory for one batch item, or None for an unknown family."""
+        fn = VAE_ENCODE.get(self.get("family", ""))
+        if fn is None:
+            return None
+        value = fn(max(1, int(frames)), int(height), int(width)) * self["dtype_bytes"]
+        if self.get("family") == "KL" and self.get("amd"):
+            value *= 2.73
+        return float(value)
 
     def decode_bytes(self, latent_shape) -> float | None:
         entry = VAE_FAMILIES.get(self.get("family", ""))

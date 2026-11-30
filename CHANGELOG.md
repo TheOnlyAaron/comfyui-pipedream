@@ -24,6 +24,17 @@
   ComfyUI's own API, without a script-running node
 
 ### PD Profiler accuracy
+- VAE Encode is a stage: the VAE's weights plus ComfyUI's encode estimate
+  per family. A latent made by VAE Encode gets its size from the image
+  chain, which the profiler now reads through PD Load (the file's header),
+  ComfyUI's Resize Image/Mask (every resize mode) and other V3 nodes
+  (MatchType outputs, DynamicCombo widgets). Before, such a latent was
+  "unknown" and the sampler and decode stages showed weights only
+- An encode or decode that doesn't fit whole counts one of ComfyUI's
+  fallback tiles (512 px, or 256 px for video VAEs) toward the peak, and the
+  report gives the untiled figure
+- RAM includes the images feeding a VAE encode (a large loaded image and its
+  resized copy both stay in RAM)
 - The node no longer runs on every queue: like any ComfyUI node it re-runs
   when its widgets or anything upstream change. A PD Save fed by its
   `exr_metadata` no longer writes (or reports "nothing written") on every

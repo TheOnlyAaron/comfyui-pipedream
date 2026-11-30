@@ -27,6 +27,7 @@ For using the node, see [PD Profiler](../web/docs/PDProfiler.md). This note cove
 |------|------|
 | sampler | returns LATENT, reads a LATENT and a MODEL or GUIDER |
 | VAE decode | reads a VAE and a LATENT, returns IMAGE (tiled if the class name says so) |
+| VAE encode | reads a VAE and an IMAGE, returns LATENT (tiled if the class name says so) |
 | text encoder | reads CLIP, returns CONDITIONING |
 | loader | the end of a MODEL / VAE / CLIP / CLIP_VISION chain, read through its file inputs (`unet_name`, `ckpt_name`, `clip_name*`, `vae_name`, `lora_name`) |
 | latent source | the end of a LATENT chain |
@@ -38,18 +39,20 @@ For using the node, see [PD Profiler](../web/docs/PDProfiler.md). This note cove
 
 **Latent shape.** `[batch, channels, (length - 1) // temporal + 1, height // spatial, width // spatial]`, with ComfyUI's floor division. Channels come from the model when ComfyUI identified it, else from the VAE. Spatial and temporal compression come from the VAE family. Widgets fed by a constant node or a PD Wedge's `text` / `int` / `float` are resolved; anything computed at run time is reported as "only known at run time". `LatentUpscale`, `LatentUpscaleBy` and `RepeatLatentBatch` along the chain are applied.
 
+**Image size** (for a latent made by VAE Encode, and for RAM) is read back along the IMAGE chain: a node's `width` / `height` widgets, `scale_by`, ComfyUI's Resize Image/Mask (every `resize_type`, with ComfyUI's rounding), a Load Image's file or a PD Load's single image (read from its header). Nodes that pass an image on unchanged (colour, filters, masks) keep the size they receive, as do V3 MatchType nodes. A node that changes size in a way its widgets don't show (Upscale Image using Model, or a custom resizer with other widget names) makes the size "only known at run time".
+
 **Sampling memory** is `BaseModel.memory_required`, which `comfy/sampler_helpers.estimate_memory` computes for twice the batch (cond and uncond together) and for the batch alone: `batch × prod(spatial dims) × dtype size × 0.01 × memory_usage_factor` MiB with xformers or flash attention, `× 0.15 × memory_usage_factor` MiB otherwise. ComfyUI marks this formula as needing tuning. How it compares with published and measured peaks: [Profiler accuracy](profiler-accuracy.md).
 
 **VAE decode memory** is the family's `memory_used_decode` from `comfy/sd.py` (Wan 2.1, Wan 2.2, LTX-Video, LTX 2.4, HunyuanVideo, HunyuanVideo 1.5, CogVideoX, Hunyuan image VAEs, KL/SD/SDXL/Flux, Flux 2, Qwen-Image 2.1) for one sample, or for one tile with tiled decode (`tile_size`, `temporal_size`).
 
-**Stages and verdicts.** Text encode is the weights. Each sampler is weights + sampling + latent. Each decode is weights + decode memory. ComfyUI frees only what the next load needs, so the peak is the largest stage. The verdicts follow ComfyUI's `load_models_gpu`: a model's weights get the VRAM budget minus the larger of `minimum_inference_memory()` (0.8 GiB plus the OS margin, which `--reserve-vram` replaces) and the batch-1 sampling estimate plus the margin, less the latents.
+**Stages and verdicts.** Text encode is the weights. Each sampler is weights + sampling + latent. Each VAE encode is weights + ComfyUI's `memory_used_encode` for one image (or one video). Each decode is weights + decode memory. ComfyUI frees only what the next load needs, so the peak is the largest stage. The verdicts follow ComfyUI's `load_models_gpu`: a model's weights get the VRAM budget minus the larger of `minimum_inference_memory()` (0.8 GiB plus the OS margin, which `--reserve-vram` replaces) and the batch-1 sampling estimate plus the margin, less the latents.
 
 - **fits:** weights and the batch-2 estimate fit. When only the batch-1 estimate fits, cond and uncond run one at a time, and the stage says so (cfg 1 always uses the batch-1 estimate).
 - **offloads N** / **streams N** (Dynamic VRAM): N of the weights stay in RAM and are cast or paged in as needed. Slower, not a failure.
 - **over budget:** the batch-1 estimate, the latents and the OS margin alone, with no weights at all, are over the card; likely out of memory.
-- **falls back to tiled decode:** the decode memory itself doesn't fit. VAE weights are offloaded first, except LTX 2.4's. A tiled decode node whose one tile still doesn't fit reads **tiled**.
+- **falls back to tiled decode / encode:** the decode or encode memory itself doesn't fit. ComfyUI then tiles after an out-of-memory error (512 px tiles for images, 256 px for video VAEs), so the stage counts one tile and the report gives the untiled figure. VAE weights are offloaded first, except LTX 2.4's. A tiled node whose one tile still doesn't fit reads **tiled**.
 
-**RAM** is all model weights in the branch (the memory-mapped files at stored size under Dynamic VRAM) plus the decoded frames (`width × height × 3 × 4` bytes per frame, float32; 4 channels for RGBA VAEs).
+**RAM** is all model weights in the branch (the memory-mapped files at stored size under Dynamic VRAM) plus the images: each image along a VAE encode's input chain (ComfyUI keeps every node's output, so a large loaded image and its resized copy both count) and the decoded frames (`width × height × 3 × 4` bytes per frame, float32; 4 channels for RGBA VAEs).
 
 **No GPU.** On a machine without one, the GPU formulas and 16-bit data types are used, since the numbers are only useful for a machine that has a GPU. Set `vram_gb` to budget against a card.
 

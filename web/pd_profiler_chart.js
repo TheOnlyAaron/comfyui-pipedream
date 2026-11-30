@@ -155,7 +155,7 @@ function draw(canvas, chart) {
 
     if (!chart?.stages?.length) {
         ctx.fillStyle = t.muted;
-        ctx.fillText(chart ? "No sampler, VAE decode or text encoder upstream."
+        ctx.fillText(chart ? "No sampler, VAE encode or decode, or text encoder upstream."
                            : "Press profile to chart memory by stage.", PAD, 18);
         return regions;
     }

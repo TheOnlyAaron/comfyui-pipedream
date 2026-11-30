@@ -489,3 +489,64 @@ class RobustnessTests(ProfilerCase):
         prompt["5"] = {"class_type": "LoadImage", "inputs": {"image": "a.png"}}
         prompt["6"]["inputs"]["start_image"] = ["5", 0]
         self.assertEqual(self.profile(prompt)["latents"][0]["shape"][0], 3)
+
+
+class ImageChainTests(ProfilerCase):
+    def setUp(self):
+        super().setUp()
+        added = {
+            "PDLoad": pf.NodeInfo(returns=("IMAGE", "MASK"), name="PD Load"),
+            "ResizeImageMaskNode": pf.NodeInfo(
+                inputs={"input": ["COMFY_MATCHTYPE_V3", {}], "resize_type": ["COMFY_DYNAMICCOMBO_V3", {}]},
+                returns=("COMFY_MATCHTYPE_V3",), name="Resize Image/Mask"),
+            "VAEEncode": pf.NodeInfo(returns=("LATENT",), name="VAE Encode"),
+            "ImageUpscaleWithModel": pf.NodeInfo(returns=("IMAGE",), name="Upscale Image (using Model)"),
+        }
+        for name, info in added.items():
+            NODES[name] = info
+            self.addCleanup(NODES.pop, name)
+        self.env.image_size = lambda name: (1000, 800) if name == "pipedream/a.jpg" else None
+
+    def prompt(self, **resize):
+        prompt = wan_flow()
+        prompt["35"] = {"class_type": "PDLoad", "inputs": {"path_mode": "relative", "file": "pipedream/a.jpg"}}
+        prompt["37"] = {"class_type": "ResizeImageMaskNode", "inputs": {
+            "input": ["35", 0], "scale_method": "area", **resize}}
+        prompt["6"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["37", 0], "vae": ["3", 0]}}
+        return prompt
+
+    def test_pd_load_resize_and_vae_encode(self):
+        report = self.profile(self.prompt(**{"resize_type": "scale dimensions", "resize_type.width": 1280,
+                                             "resize_type.height": 0, "resize_type.crop": "center"}))
+        self.assertEqual(report["latents"][0]["shape"], [1, 16, 1, 128, 160])
+        encode = next(s for s in report["stages"] if s["kind"] == "vae_encode")
+        self.assertEqual(encode["working"], 1500 * 1024 * 1280 * 2)  # Wan 2.1, one frame
+        self.assertEqual(encode["frames_in"], (1000 * 800 + 1280 * 1024) * 3 * 4)
+        self.assertEqual(report["ram"]["frames_in"], encode["frames_in"])
+        self.assertEqual([s["kind"] for s in report["stages"]],
+                         ["encode", "vae_encode", "sample", "decode"])
+
+    def test_resize_modes(self):
+        cases = [({"resize_type": "scale by", "resize_type.multiplier": 0.5}, (500, 400)),
+                 ({"resize_type": "scale longer dimension", "resize_type.longer_size": 1600}, (1600, 1280)),
+                 ({"resize_type": "scale shorter dimension", "resize_type.shorter_size": 400}, (500, 400)),
+                 ({"resize_type": "scale to multiple", "resize_type.multiple": 64}, (960, 768))]
+        for resize, (w, h) in cases:
+            graph = pf.Graph(self.prompt(**resize), self.env)
+            self.assertEqual(pf._image_size(graph, "37")[:2], (w, h), resize)
+
+    def test_encode_falls_back_to_tiles(self):
+        report = self.profile(self.prompt(**{"resize_type": "scale dimensions", "resize_type.width": 4096,
+                                             "resize_type.height": 4096, "resize_type.crop": "center"}),
+                              budget={"vram": 8 * GIB, "ram": 64 * GIB})
+        encode = next(s for s in report["stages"] if s["kind"] == "vae_encode")
+        self.assertEqual(encode["verdict"], "falls back to tiled encode")
+        self.assertEqual(encode["working_untiled"], 1500 * 4096 * 4096 * 2)
+        self.assertEqual(encode["working"], 1500 * 256 * 256 * 2)  # video VAE: 256 px tiles
+
+    def test_model_upscale_size_unknown(self):
+        prompt = self.prompt(**{"resize_type": "scale by", "resize_type.multiplier": 1.0})
+        prompt["37"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"image": ["35", 0]}}
+        report = self.profile(prompt)
+        self.assertEqual(report["latents"], [])
+        self.assertTrue(any("only known at run time" in n for n in report["notes"]))
