@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.2 (unreleased)
+## 0.3.2 (2026-11-30)
 
 ### Fix
 - The node help pages are back in the registry package. 0.3.1 left out
