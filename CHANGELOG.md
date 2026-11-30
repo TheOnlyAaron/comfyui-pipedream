@@ -41,6 +41,10 @@
   Deadline or a publish tool through settings, sidecars, EXR metadata and
   ComfyUI's own API, without a script-running node
 
+### PD Save
+- **preview wedge** is now **preview outputs**: it lists the path(s) a run
+  would write, with or without a wedge
+
 ### PD Profiler accuracy
 - Real sizes from runs: each node's output shapes are recorded as it runs
   and reused, while its inputs and everything upstream are unchanged,

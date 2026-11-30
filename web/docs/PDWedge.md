@@ -9,7 +9,7 @@ Runs the graph once per row of inputs. Each row pairs an input of any type (an i
 2. Link inputs to `input_1`, `input_2`... and name each row in `value_1`, `value_2`... Rows appear as you fill them.
 3. Use `value` where the input would go. The row's text is also on `text`, `int` and `float`.
 4. Connect `wedge` to PD Save's `wedge` input and use `{product}` or `{product_idx}` in the template.
-5. Press **preview wedge** on PD Save to list every path, then Run.
+5. Press **preview outputs** on PD Save to list every path, then Run.
 
 [06 Wedge basics](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/06_wedge_basics) needs no model. [07 Prompt wedge](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/07_prompt_wedge) wedges three prompts. [08 Product matrix](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/08_product_matrix) chains and groups wedges.
 

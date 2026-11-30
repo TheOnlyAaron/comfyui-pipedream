@@ -169,7 +169,7 @@ def wedge_preview(request: dict, path_mode, base_path, template, file_format,
         f"{'+'.join(g['tokens'])} " + ("1 (solo)" if g["solo"] else str(g["rows"]))
         for g in groups.values()
     )
-    lines = [f"Wedge preview: {len(rows)} output{'s' if len(rows) != 1 else ''}"
+    lines = [f"Output preview: {len(rows)} output{'s' if len(rows) != 1 else ''}"
              + (f" ({axes})" if axes else "") + ", nothing written.",
              f"Root: {root}", ""]
     for idx, resolved, _ in rows[:PREVIEW_LINES]:

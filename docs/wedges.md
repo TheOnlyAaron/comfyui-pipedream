@@ -5,7 +5,7 @@ A wedge turns several near-identical graphs into one: each [PD Wedge](../web/doc
 1. Set `token` (e.g. `product`), link inputs to `input_1`, `input_2`... and name each row in `value_n`. Rows appear as you fill them (up to 16). A row with only text outputs the text, so prompts and numbers can be typed in.
 2. Use `value` where the input would go; the row's text is also on `text`, `int` and `float`.
 3. Connect `wedge` to [PD Save](../web/docs/PDSave.md)'s `wedge` input and use `{product}` or `{product_idx}` in the template (see [tokens](tokens.md)).
-4. Press **preview wedge** on PD Save to list every path, then Run.
+4. Press **preview outputs** on PD Save to list every path, then Run.
 
 Only the selected row's input is computed, the rest of the graph is cached between jobs, and every job has the same seed.
 

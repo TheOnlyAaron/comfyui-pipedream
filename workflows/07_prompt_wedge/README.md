@@ -7,7 +7,7 @@ Run queues 3 jobs. The prompt is built once per click, so the seed (fixed at 123
 PD Save template: `pipedream_demo/07_prompt_wedge/{look}_{date}`, giving `studio_20261122.png`, `kitchen_...`, `night_...`.
 
 Try:
-- **preview wedge** on PD Save lists the three paths without running anything.
+- **preview outputs** on PD Save lists the three paths without running anything.
 - `solo` = 2 on the wedge renders only `kitchen`.
 - A row with no input linked uses its text as the value: type a whole prompt into `value_4` (it then becomes the file name too, so prefer `{look_idx}` in the template for long text).
 

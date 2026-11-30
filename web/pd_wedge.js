@@ -327,11 +327,12 @@ app.registerExtension({
 
     async nodeCreated(node) {
         if (SAVE_CLASSES.includes(node.comfyClass)) {
-            const button = node.addWidget("button", "preview wedge", null, () => previewWedge(node),
+            const button = node.addWidget("button", "preview outputs", null, () => previewWedge(node),
                                           { serialize: false });
             button.serialize = false;
-            button.tooltip = "List the path of every job (wedge rows) in the panel below "
-                + "without running the graph. Shows the job count and clashing paths.";
+            button.tooltip = "List the path each output would be written to (one per job when "
+                + "wedges are chained in) in the panel below, without running the graph. "
+                + "Shows the job count and clashing paths.";
             return;
         }
         if (node.comfyClass !== "PDWedge") return;

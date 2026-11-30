@@ -9,7 +9,7 @@ PD Save was called PD Output before 0.3.0. Old workflows still load.
 ## Typical use
 1. Put a PD Project Context (and optionally a PD Custom Context) upstream and connect its `context` to PD Save.
 2. Set `file` to a template such as `{project}/{shot}/{shot}_{version}.{frame}`, pick a `format`, and connect `images` (or `video`).
-3. Press **preview wedge** or run the graph. The panel lists every token and its value, and the preview shows what was written.
+3. Press **preview outputs** or run the graph. The panel lists every token and its value, and the preview shows what was written.
 4. Press **Copy Path** to paste the full path of the first file the last run wrote into Explorer, Finder or Nuke.
 
 [02 Load and save](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/02_load_and_save) writes an EXR sequence with a sidecar and header metadata, then reads it back. [06 Wedge basics](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/06_wedge_basics) names files with a wedge token.
@@ -62,7 +62,7 @@ PD Save was called PD Output before 0.3.0. Old workflows still load.
 - `images` passes the input through. `video` returns the written video and exists for video formats only.
 
 ### Buttons and panels
-- **preview wedge** lists the path every wedge job would write, without running the graph. It shows the job count and warns about wedges not chained into PD Save, paths written by more than one job, and existing files. See [Wedges](https://github.com/theonlyaaron/comfyui-pipedream/blob/main/docs/wedges.md).
+- **preview outputs** lists the path each output would be written to, without running the graph: one path, or one per job when wedges are chained in. It shows the job count and warns about wedges not chained into PD Save, paths written by more than one job, and existing files. See [Wedges](https://github.com/theonlyaaron/comfyui-pipedream/blob/main/docs/wedges.md).
 - **Copy Path** copies the full path of the first file written by the last run (the first frame of a sequence). It works from any browser, and the path is stored on the node so it survives a save.
 - The panel lists every token with its value after a run. The preview shows what was written; EXR, ProRes and files outside the output folder get a downscaled preview, and video plays as a clip.
 
