@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+### License
+- From 0.3.0, PipeDream is licensed under the Apache License 2.0 with the
+  Commons Clause condition (was MIT): free to use, including for commercial
+  work made with it, and to modify and share with the LICENSE and NOTICE
+  files kept; not to be sold, or offered as a paid product or service whose
+  value comes mainly from it. Versions up to 0.2.3 remain MIT
+
 ### Branding
 - PipeDream icon and banner for the Comfy Registry and ComfyUI-Manager
   (`Icon` / `Banner` in `pyproject.toml`), a logo at the top of the README

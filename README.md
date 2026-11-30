@@ -113,4 +113,10 @@ Classic ComfyUI node classes (`NODE_CLASS_MAPPINGS`), which current ComfyUI load
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Apache License 2.0 with the [Commons Clause](https://commonsclause.com/) condition: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+- Use it freely, including for commercial work made with it (client renders, studio pipelines).
+- Modify and share it, keeping the LICENSE and NOTICE files.
+- Don't sell it: not the pack itself, repackaged or renamed, and not a paid product or service whose value comes mainly from it.
+
+Versions up to 0.2.3 were released under MIT and stay available under it.
