@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1 (2026-11-30)
+
+### Comfy Registry scan
+- The topic pages in `docs/` (tokens, wedges, EXR metadata, profiler,
+  pipeline integration, ...) are left out of the registry package. The
+  registry's scanner flagged 0.3.0 for the example code in
+  `docs/pipeline.md` (examples for pipeline tools that run
+  outside ComfyUI). The pages stay on GitHub, where the README and the node
+  help pages link to them; the node help pages in `web/docs/` still ship
+
 ## 0.3.0 (2026-11-30)
 
 ### License

@@ -28,8 +28,9 @@ can't be replaced, so everything below happens before the merge.
 - [ ] Media for the docs pages is in `docs/images/` / `docs/media/` and
       referenced pages render on GitHub.
 - [ ] Nothing new a registry scan would flag: no `subprocess`, `eval`/`exec`,
-      new environment reads or network calls. `.comfyignore` still leaves out
-      `tests/`, `.github/` and `tools/`.
+      new environment reads or network calls. The scanner reads markdown too:
+      no example code in shipped `.md` files (README, CHANGELOG, `web/docs/`).
+      `.comfyignore` still leaves out `tests/`, `.github/`, `tools/` and `docs/`.
 
 - [ ] No branch has the bare version's name (`0.3.0`): the release creates
       a tag of that name, and a branch and tag with the same name make the
