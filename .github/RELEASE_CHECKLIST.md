@@ -46,6 +46,10 @@ can't be replaced, so everything below happens before the merge.
 - [ ] The registry page shows the new version, and its security scan isn't
       flagged (registry.comfy.org, or ComfyUI's Manager / extension browser).
 - [ ] The GitHub release notes read correctly.
+- [ ] The registry card and ComfyUI-Manager show the icon and banner (they load
+      from `main`, so only after the merge). Once: upload
+      `docs/images/brand/social_preview.png` under GitHub Settings > General >
+      Social preview.
 - [ ] ComfyUI-Manager installs the new version on a clean ComfyUI, and
       updates an existing install without leaving removed files behind
       (for 0.3.0: no `web/pd_output.js`, which would add a second Copy Path

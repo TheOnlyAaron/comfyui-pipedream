@@ -15,3 +15,5 @@ Documentation = "https://github.com/TheOnlyAaron/comfyui-pipedream#readme"
 [tool.comfy]
 PublisherId = "theonlyaaron"
 DisplayName = "PipeDream"
+Icon = "https://raw.githubusercontent.com/TheOnlyAaron/comfyui-pipedream/main/docs/images/brand/icon.png"
+Banner = "https://raw.githubusercontent.com/TheOnlyAaron/comfyui-pipedream/main/docs/images/brand/banner.png"

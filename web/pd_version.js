@@ -20,7 +20,7 @@ const VERSION_RE = /^(.*?)(\d+)$/;
  *          null when the string has no trailing digits.
  */
 export function parseVersion(version) {
-    const match = VERSION_RE.exec(String(version ?? "").trim());
+    const match = String(version ?? "").trim().match(VERSION_RE);
     if (!match) return null;
     return {
         prefix: match[1],

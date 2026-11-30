@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/pipedream_logo_white.png">
+    <img src="docs/images/brand/pipedream_logo_black.png" alt="PipeDream logo" width="120">
+  </picture>
+</p>
+
 # ComfyUI-PipeDream
 
 Production pipeline nodes for ComfyUI: token-based output and loading on local and network paths, EXR metadata through the pipeline, wedges, a memory and time profiler, video utilities, OCIO colour and sound cues.

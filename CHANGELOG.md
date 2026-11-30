@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+### Branding
+- PipeDream icon and banner for the Comfy Registry and ComfyUI-Manager
+  (`Icon` / `Banner` in `pyproject.toml`), a logo at the top of the README
+  (light and dark), and a GitHub social preview image, all in
+  `docs/images/brand/` (left out of the registry package)
+
 ### Comfy Registry scan
 - PD Sound's built-in sounds are WAV files in `web/sounds/`, played with
   an `<audio>` element, instead of being synthesized with Web Audio when
