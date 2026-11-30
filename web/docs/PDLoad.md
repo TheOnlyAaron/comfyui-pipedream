@@ -13,11 +13,7 @@ Loads an image, an image sequence or a video from any local or network path, and
 
 ![PD Load to PD Save to read back](media/group_load_save.png)
 
-<video controls loop muted preload="metadata">
-  <source src="media/PDLoad_how_to_load.mp4" type="video/mp4">
-</video>
-
-*Video (32 s): drop a file for a relative path, switch to absolute and paste a path, then Copy Path to open the file elsewhere. [Open the video](media/PDLoad_how_to_load.mp4) if it doesn't play here.*
+![Loading a file: drop it for a relative path, switch to absolute and paste a path, then Copy Path to open it elsewhere](media/PDLoad_how_to_load.gif)
 
 ## How it works
 
