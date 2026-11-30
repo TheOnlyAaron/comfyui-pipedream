@@ -838,10 +838,9 @@ def build_profile(prompt: dict, node_id, env: ComfyEnv, budget: dict | None = No
             vae_by_loader[chain[-1]] = models.vae(chain[-1])
     flow_vae = next((v for v in vae_by_loader.values() if v), None)
 
-    images_seen = set()
     for nid in reversed(up):
         if _is_vae_encoder(graph, nid):
-            report["stages"].append(_vae_encode_stage(graph, nid, vae_by_loader, images_seen))
+            report["stages"].append(_vae_encode_stage(graph, nid, vae_by_loader))
 
     sampler_latents = {}
     for nid in reversed(up):
@@ -952,6 +951,7 @@ def build_profile(prompt: dict, node_id, env: ComfyEnv, budget: dict | None = No
         + [{k: v for k, v in dict(m, role="vae").items() if k != "_info"}
            for m in vae_by_loader.values() if m]
         + report["models"])
+    report["images_in"] = _images_in_ram(graph, up)
     _verdicts(report, env)
     report["ram"] = _ram(report, env)
     report["wedge"] = _wedge(prompt, node_id, graph, up)
@@ -959,28 +959,20 @@ def build_profile(prompt: dict, node_id, env: ComfyEnv, budget: dict | None = No
     return report
 
 
-def _vae_encode_stage(graph, nid, vae_by_loader, images_seen) -> dict:
+def _vae_encode_stage(graph, nid, vae_by_loader) -> dict:
     """
     A VAE encode: the VAE's weights plus ComfyUI's ``memory_used_encode``
-    for one batch item (or one tile).  The images along the way are counted
-    once each for RAM (``frames_in``), as ComfyUI keeps every node's output.
+    for one batch item (or one tile).
     """
     vname = _input_named(graph, nid, "VAE")
     chain = graph.chain(nid, vname, "VAE") if vname else []
     vae = vae_by_loader.get(chain[-1]) if chain else None
     iname = _input_named(graph, nid, "IMAGE")
     ichain = graph.chain(nid, iname, "IMAGE") if iname else []
-    frames_in = 0
-    for src in ichain:
-        if src not in images_seen:
-            images_seen.add(src)
-            known = _image_size(graph, src)
-            frames_in += known[0] * known[1] * 3 * 4 * known[2] if known else 0
     size = _image_size(graph, ichain[0]) if ichain else None
     tiled = "tile" in graph.cls(nid).lower()
     stage = {"kind": "vae_encode", "node": nid, "label": graph.label(nid),
              "weights": (vae or {}).get("loaded_bytes", 0), "working": 0, "extra": 0,
-             "frames_in": frames_in,
              "tiled": tiled, "vae_family": (vae or {}).get("family", ""),
              "pixels": list(size) if size else None}
     if vae is None:
@@ -1077,6 +1069,25 @@ def _decode_verdict(stage, budget, env, stream):
         stage["verdict"] = "fits"
 
 
+def _images_in_ram(graph, up) -> int:
+    """
+    Bytes of every IMAGE output upstream whose size is known (float32, as
+    ComfyUI keeps each node's output in RAM).  VAE decodes are left out:
+    their frames are counted as ``frames_out``.
+    """
+    total = 0
+    for nid in up:
+        if _is_decoder(graph, nid):
+            continue
+        returns = graph.info(nid).returns
+        if not any(graph.out_type(nid, i) == "IMAGE" for i in range(len(returns))):
+            continue
+        size = _image_size(graph, nid)
+        if size:
+            total += size[0] * size[1] * 3 * 4 * size[2]
+    return total
+
+
 def _ram(report, env=None) -> dict:
     """
     System RAM: model weights plus decoded frames (float32).  With Dynamic
@@ -1087,7 +1098,7 @@ def _ram(report, env=None) -> dict:
     key = "stored_bytes" if env is not None and env.dynamic_vram else "loaded_bytes"
     weights = sum(m.get(key, m.get("loaded_bytes", 0)) for m in report["models"])
     frames = sum(s.get("frames_out", 0) for s in report["stages"])
-    frames_in = sum(s.get("frames_in", 0) for s in report["stages"])
+    frames_in = report.get("images_in", 0)
     offload = max((s.get("offload", 0) for s in report["stages"]), default=0)
     total = weights + frames + frames_in
     return {"weights": weights, "frames_out": frames, "frames_in": frames_in,
@@ -1506,7 +1517,7 @@ def format_report(report: dict, actual: dict | None = None) -> str:
         if ram.get("total"):
             of = f" of {fmt_bytes(budget['ram'])}" if budget.get("ram") else ""
             warn = "  ! more than the machine has" if budget.get("ram") and ram["total"] > budget["ram"] else ""
-            images = (f"images in {fmt_bytes(ram['frames_in'])}, " if ram.get("frames_in") else "")
+            images = (f"images {fmt_bytes(ram['frames_in'])}, " if ram.get("frames_in") else "")
             lines.append(f"RAM      ~{fmt_bytes(ram['total'])}{of}: models {fmt_bytes(ram['weights'])}, "
                          f"{images}frames out {fmt_bytes(ram['frames_out'])} (float32 IMAGE){warn}")
     else:

@@ -101,8 +101,15 @@ function fitText(ctx, text, width) {
 }
 
 /** Canvas height (CSS px) for *chart*. */
+const MIN_PART = 3;
+
+function ramUse(chart) {
+    const ram = chart?.ram_use || {};
+    return (ram.models || 0) + (ram.pixels || 0);
+}
+
 export function chartHeight(chart) {
-    if (!chart?.stages?.length) return EMPTY_HEIGHT;
+    if (!chart?.stages?.length) return ramUse(chart) > 0 ? EMPTY_HEIGHT + RAM_GAP + ROW : EMPTY_HEIGHT;
     return LEGEND + chart.stages.length * ROW + RAM_GAP + ROW + 4;
 }
 
@@ -115,7 +122,8 @@ function bar(ctx, t, parts, x0, scale, y, budget) {
     let x = x0;
     const shown = parts.filter(([, v]) => v > 0);
     shown.forEach(([key, v], i) => {
-        const w = v * scale - (i > 0 ? 2 : 0);
+        // a small part (latents next to gigabytes of weights) still gets a sliver
+        const w = Math.max(MIN_PART, v * scale - (i > 0 ? 2 : 0));
         if (i > 0) x += 2;
         if (w >= 0.5) {
             ctx.fillStyle = t.series[key];
@@ -157,6 +165,7 @@ function draw(canvas, chart) {
         ctx.fillStyle = t.muted;
         ctx.fillText(chart ? "No sampler, VAE encode or decode, or text encoder upstream."
                            : "Press profile to chart memory by stage.", PAD, 18);
+        if (ramUse(chart) > 0) drawRam(ctx, t, chart, PAD, W - PAD, EMPTY_HEIGHT, regions);
         return regions;
     }
 
@@ -267,12 +276,17 @@ function draw(canvas, chart) {
     if (chart.measured_peak) mark(chart.measured_peak, false, t.muted);
     if (chart.vram) mark(chart.vram, true, t.text);
 
-    // RAM row, its own scale and budget.
+    drawRam(ctx, t, chart, x0, x1, top + stages.length * ROW + RAM_GAP, regions);
+    return regions;
+}
+
+/** The RAM row at *y*: model weights and images, against the RAM budget. */
+function drawRam(ctx, t, chart, x0, x1, y, regions) {
+    const span = x1 - x0;
     const ram = chart.ram_use || {};
-    const ramUse = (ram.models || 0) + (ram.pixels || 0);
-    const y = top + stages.length * ROW + RAM_GAP;
+    const used = ramUse(chart);
     const by = y + 15;
-    const rmax = Math.max(chart.ram || 0, ramUse) * 1.04 || 1;
+    const rmax = Math.max(chart.ram || 0, used) * 1.04 || 1;
     const rscale = span / rmax;
     ctx.fillStyle = t.track;
     ctx.beginPath();
@@ -282,7 +296,7 @@ function draw(canvas, chart) {
     ctx.fillStyle = t.text;
     ctx.fillText("RAM", x0, y + 10);
     ctx.textAlign = "right";
-    ctx.fillText(`~${fmtBytes(ramUse)}${chart.ram ? " · " + budgetNote(ramUse, chart.ram) : ""}`, x1, y + 10);
+    ctx.fillText(`~${fmtBytes(used)}${chart.ram ? " · " + budgetNote(used, chart.ram) : ""}`, x1, y + 10);
     ctx.textAlign = "left";
     if (chart.ram) {
         const rx = Math.round(x0 + chart.ram * rscale) + 0.5;
@@ -296,12 +310,11 @@ function draw(canvas, chart) {
     }
     regions.push({
         x0, x1, y0: y, y1: y + ROW,
-        text: [`RAM ~${fmtBytes(ramUse)}`, `models: ${fmtBytes(ram.models)}`,
+        text: [`RAM ~${fmtBytes(used)}`, `models: ${fmtBytes(ram.models)}`,
                `pixels (float32 IMAGE): ${fmtBytes(ram.pixels)}`,
-               chart.ram ? `budget ${fmtBytes(chart.ram)}: ${budgetNote(ramUse, chart.ram)}` : ""]
+               chart.ram ? `budget ${fmtBytes(chart.ram)}: ${budgetNote(used, chart.ram)}` : ""]
             .filter(Boolean).join("\n"),
     });
-    return regions;
 }
 
 /**

@@ -54,7 +54,7 @@ For using the node, see [PD Profiler](../web/docs/PDProfiler.md). This note cove
 - **over budget:** the batch-1 estimate, the latents and the OS margin alone, with no weights at all, are over the card; likely out of memory.
 - **falls back to tiled decode / encode:** the decode or encode memory itself doesn't fit. ComfyUI then tiles after an out-of-memory error (512 px tiles for images, 256 px for video VAEs), so the stage counts one tile and the report gives the untiled figure. VAE weights are offloaded first, except LTX 2.4's. A tiled node whose one tile still doesn't fit reads **tiled**.
 
-**RAM** is all model weights in the branch (the memory-mapped files at stored size under Dynamic VRAM) plus the images: each image along a VAE encode's input chain (ComfyUI keeps every node's output, so a large loaded image and its resized copy both count) and the decoded frames (`width × height × 3 × 4` bytes per frame, float32; 4 channels for RGBA VAEs).
+**RAM** is all model weights in the branch (the memory-mapped files at stored size under Dynamic VRAM) plus the images: every IMAGE output upstream whose size is known (ComfyUI keeps each node's output, so a large loaded image and its resized copy both count) and the decoded frames (`width × height × 3 × 4` bytes per frame, float32; 4 channels for RGBA VAEs).
 
 **No GPU.** On a machine without one, the GPU formulas and 16-bit data types are used, since the numbers are only useful for a machine that has a GPU. Set `vram_gb` to budget against a card.
 

@@ -523,8 +523,7 @@ class ImageChainTests(ImageChainCase):
         self.assertEqual(report["latents"][0]["shape"], [1, 16, 1, 128, 160])
         encode = next(s for s in report["stages"] if s["kind"] == "vae_encode")
         self.assertEqual(encode["working"], 1500 * 1024 * 1280 * 2)  # Wan 2.1, one frame
-        self.assertEqual(encode["frames_in"], (1000 * 800 + 1280 * 1024) * 3 * 4)
-        self.assertEqual(report["ram"]["frames_in"], encode["frames_in"])
+        self.assertEqual(report["ram"]["frames_in"], (1000 * 800 + 1280 * 1024) * 3 * 4)
         self.assertEqual([s["kind"] for s in report["stages"]],
                          ["encode", "vae_encode", "sample", "decode"])
 
@@ -612,3 +611,12 @@ class MeasuredShapeTests(ImageChainCase):
         report = pf.build_profile(prompt, "9", self.env, measured=measured)
         encode = next(s for s in report["stages"] if s["kind"] == "vae_encode")
         self.assertEqual(encode["pixels"], [4000, 3200, 1])
+
+
+    def test_images_count_without_any_stage(self):
+        prompt = self.prompt(**{"resize_type": "scale by", "resize_type.multiplier": 0.5})
+        prompt["9"]["inputs"]["source"] = ["37", 0]
+        report = self.profile(prompt)
+        self.assertEqual(report["stages"], [])
+        self.assertEqual(report["ram"]["frames_in"], (1000 * 800 + 500 * 400) * 3 * 4)
+        self.assertEqual(pf.build_chart(report)["ram_use"]["pixels"], report["ram"]["frames_in"])

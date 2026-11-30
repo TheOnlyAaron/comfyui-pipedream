@@ -47,7 +47,7 @@ Roughly what the profiler computes for each number, and what that rests on. Shap
 | VAE encode | Per family, × dtype B, for one image (`h × w` pixels, cropped to the VAE's multiple) or one video of `t` frames. KL (SD, SDXL, Flux): `1767 × h × w`. Wan 2.1: `(1500 if t ≤ 4 else 6000) × h × w`. Wan 2.2: `3300 × h × w`. LTX-Video: `80 × max(t, 7) × h × w`. HunyuanVideo: `1400 × min(9, t) × h × w` | **Theoretical**: ComfyUI's `memory_used_encode` per family | Not measured |
 | Encode / decode verdict | **falls back to tiled** when `estimate + margin > VRAM`; the stage then counts one ComfyUI fallback tile (512 px for images, 256 px for video VAEs); else VAE weights offload first (LTX 2.4's can't) | **Theoretical**: ComfyUI's `VAE.encode` / `VAE.decode` | GPU validation planned |
 | Stage total and peak | stage `= weights + working + latent bytes`; peak `= max(stages)` | **Theoretical**: ComfyUI frees only what the next load needs | Field run |
-| RAM | `Σ model weights + images into VAE encodes (each node's copy) + decoded frames`; stored bytes (memory-mapped) under Dynamic VRAM | **Upper bound**: ComfyUI's offload and cache behaviour | Not measured |
+| RAM | `Σ model weights + every IMAGE output upstream (each node's copy) + decoded frames`; stored bytes (memory-mapped) under Dynamic VRAM | **Upper bound**: ComfyUI's offload and cache behaviour | Not measured |
 | Time | `measured seconds × (new steps ÷ steps) × (new tokens ÷ tokens)` | **Measured** per node; the scaling is **theoretical** | **Tested**: per-node sum within 0.1% of ComfyUI's own timestamps; scaling rough when the size changes |
 | Measured VRAM peak | `max(PyTorch allocator peak, device memory in use)` | **Measured** | Device memory includes what Dynamic VRAM holds outside PyTorch |
 

@@ -56,8 +56,10 @@
 - An encode or decode that doesn't fit whole counts one of ComfyUI's
   fallback tiles (512 px, or 256 px for video VAEs) toward the peak, and the
   report gives the untiled figure
-- RAM includes the images feeding a VAE encode (a large loaded image and its
-  resized copy both stay in RAM)
+- RAM includes every image output upstream whose size is known (a large
+  loaded image and its resized copy both stay in RAM), even with no stage to
+  chart; the chart gives small parts (latents, pixels next to gigabytes of
+  weights) a visible sliver
 - The node no longer runs on every queue: like any ComfyUI node it re-runs
   when its widgets or anything upstream change. A PD Save fed by its
   `exr_metadata` no longer writes (or reports "nothing written") on every
