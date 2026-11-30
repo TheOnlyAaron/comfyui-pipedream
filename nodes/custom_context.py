@@ -4,7 +4,7 @@ PD Custom Context node.
 Adds user-defined key/value pairs to a PROJECT_CONTEXT dict, enabling
 arbitrary tokens like {task}, {department}, {element}, etc.  The context
 also comes out as EXR metadata (one string attribute per token) for PD
-Output, so these pairs are also how metadata is set.
+Save, so these pairs are also how metadata is set.
 
 Every pair is an optional input so any subset validates.  The JS extension
 (``web/pd_custom_context.js``) starts with one empty pair and reveals the
@@ -27,9 +27,9 @@ class PDCustomContext:
     RETURN_TYPES = ("PROJECT_CONTEXT", "EXR_METADATA")
     RETURN_NAMES = ("context", "exr_metadata")
     OUTPUT_TOOLTIPS = (
-        "The tokens, for PD Output, PD Load and the other context inputs.",
+        "The tokens, for PD Save, PD Load and the other context inputs.",
         "Every token of the context as an EXR string attribute named after the "
-        "exr.metadata_prefix setting (pipedream/shot...), for PD Output's exr_metadata. "
+        "exr.metadata_prefix setting (pipedream/shot...), for PD Save's exr_metadata. "
         "Empty values are left out.",
     )
 

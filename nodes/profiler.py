@@ -1,11 +1,11 @@
 """
 PD Profiler node.
 
-Connect ``source`` to anything (after PD Output, or off a branch): the
+Connect ``source`` to anything (after PD Save, or off a branch): the
 node profiles everything that input reads from, and nothing else, so
 several flows in one graph each get their own numbers.  Its one output is
-the profile as EXR metadata (``profile_metadata``) for PD Output, which
-needs the profiler branched off before PD Output.
+the profile as EXR metadata (``profile_metadata``) for PD Save, which
+needs the profiler branched off before PD Save.
 
 * **profile** (button, ``web/pd_profiler.js``): evaluates without
   queuing anything, through ``POST /pipedream/profiler/evaluate``.
@@ -39,6 +39,7 @@ from ..core.profiler import (
     NodeInfo,
     build_chart,
     build_profile,
+    match_shapes,
     estimate_time,
     fmt_bytes,
     format_report,
@@ -120,13 +121,25 @@ def comfy_env() -> ComfyEnv:
         env.attention_fast = (not env.gpu
                               or bool(mm.xformers_enabled() or mm.pytorch_attention_flash_attention()))
         env.reserve = float(mm.minimum_inference_memory())
+        env.os_margin = float(mm.extra_reserved_memory())
+        env.vram_state = getattr(mm.vram_state, "name", str(mm.vram_state))
+        try:
+            import comfy.memory_management as memory  # type: ignore[import-not-found]
+            env.dynamic_vram = bool(getattr(memory, "aimdo_enabled", False))
+        except Exception:
+            env.dynamic_vram = False
     except Exception:
         pass
     return env
 
 
 def make_budget(vram_gb, ram_gb) -> dict:
-    """The memory to budget against: the widgets when set, else this machine."""
+    """The memory to budget against: the widgets when set, else this machine.
+
+    A linked widget (a ``[node, slot]`` pair in an API prompt) counts as unset.
+    """
+    vram_gb = vram_gb if isinstance(vram_gb, (int, float)) else 0
+    ram_gb = ram_gb if isinstance(ram_gb, (int, float)) else 0
     machine = capture.machine()
     vram = float(vram_gb or 0) * GIB or machine["vram"]
     ram = float(ram_gb or 0) * GIB or machine["ram"]
@@ -167,8 +180,8 @@ class PDProfiler:
     RETURN_NAMES = ("exr_metadata",)
     OUTPUT_TOOLTIPS = (
         "This run's profile as EXR metadata under pipedream/profiler/ (budget, peak, each "
-        "stage, latent, model paths, measured time and VRAM), for PD Output's exr_metadata. "
-        "To use it, branch the profiler off before PD Output (after it would be a loop).",
+        "stage, latent, model paths, measured time and VRAM), for PD Save's exr_metadata. "
+        "To use it, branch the profiler off before PD Save (after it would be a loop).",
     )
 
     @classmethod
@@ -180,7 +193,7 @@ class PDProfiler:
                     "lazy": True,
                     "tooltip": "Anything. Everything this input reads from is profiled; "
                                "other flows in the graph are ignored. Put it after PD "
-                               "Output or branch it off a flow.",
+                               "Save or branch it off a flow.",
                 }),
             },
             "optional": {
@@ -214,7 +227,7 @@ class PDProfiler:
                 }),
                 "path": ("STRING", {
                     "default": "",
-                    "tooltip": "Where the sidecar goes: link PD Output's path to write it "
+                    "tooltip": "Where the sidecar goes: link PD Save's path to write it "
                                "next to the output, or type a folder. Empty: "
                                "output/pipedream_profiles.",
                 }),
@@ -225,10 +238,6 @@ class PDProfiler:
     @classmethod
     def VALIDATE_INPUTS(cls, input_types):
         return True
-
-    @classmethod
-    def IS_CHANGED(cls, **kwargs):
-        return float("nan")
 
     def check_lazy_status(self, source=None, enabled=True, **kwargs):
         return ["source"] if enabled and source is None else []
@@ -241,21 +250,25 @@ class PDProfiler:
                     "result": (ExrMetadata(),)}
         env = comfy_env()
         node_id = str(unique_id)
-        report = build_profile(prompt or {}, node_id, env, make_budget(vram_gb, ram_gb))
+        budget = make_budget(vram_gb, ram_gb)
+        # shapes recorded so far, this run's upstream nodes included
+        measured = match_shapes(prompt or {}, env, capture.recent_shapes())
+        report = build_profile(prompt or {}, node_id, env, budget, measured=measured)
         prompt_id = capture.current_prompt_id()
         run = capture.snapshot(prompt_id) if prompt_id else None
         graph = Graph(prompt or {}, env)
         actual = {"source": describe_source(source), "loaded_models": capture.loaded_models(),
-                  "nodes": []}
+                  "nodes": [], "vram_total": capture.machine()["vram"]}
         timings = {}
         if run is not None:
             for nid in graph.upstream(node_id):
-                entry = run["nodes"].get(nid)
-                if entry is not None:
-                    actual["nodes"].append({"node": nid, "label": graph.label(nid), **entry})
+                # ComfyUI sends no progress events for a node it reuses from cache
+                entry = run["nodes"].get(nid) or {"seconds": 0.0, "cached": True}
+                actual["nodes"].append({"node": nid, "label": graph.label(nid), **entry})
             actual["vram_peak"] = run.get("vram_peak")
             actual["vram_reserved"] = run.get("vram_reserved")
-            actual["vram_total"] = capture.machine()["vram"]
+            actual["device_peak"] = run.get("device_peak")
+            actual["dynamic_peak"] = run.get("dynamic_peak")
             timings = timings_from_run(prompt or {}, node_id, env, run, report)
             report["time"] = estimate_time(report, graph, graph.upstream(node_id), timings)
         else:
@@ -308,7 +321,9 @@ if routes is not None:
             def work():
                 env = comfy_env()
                 budget = make_budget(inputs.get("vram_gb", 0), inputs.get("ram_gb", 0))
-                report = build_profile(prompt, node_id, env, budget, data.get("timings") or {})
+                measured = match_shapes(prompt, env, capture.recent_shapes())
+                report = build_profile(prompt, node_id, env, budget, data.get("timings") or {},
+                                       measured)
                 return {"text": format_report(report), "report": report,
                         "chart": build_chart(report, data.get("timings") or {})}
 

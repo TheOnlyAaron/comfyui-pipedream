@@ -1,5 +1,128 @@
 # Changelog
 
+## 0.3.0 (2026-11-30)
+
+### License
+- From 0.3.0, PipeDream is licensed under the Apache License 2.0 with the
+  Commons Clause condition (was MIT): free to use, including for commercial
+  work made with it, and to modify and share with the LICENSE and NOTICE
+  files kept; not to be sold, or offered as a paid product or service whose
+  value comes mainly from it. Versions up to 0.2.3 remain MIT
+
+### Branding
+- PipeDream icon and banner for the Comfy Registry and ComfyUI-Manager
+  (`Icon` / `Banner` in `pyproject.toml`), a logo at the top of the README
+  (light and dark), and a GitHub social preview image, all in
+  `docs/images/brand/` (left out of the registry package)
+
+### Comfy Registry scan
+- PD Sound's built-in sounds are WAV files in `web/sounds/`, played with
+  an `<audio>` element, instead of being synthesized with Web Audio when
+  they play. They sound the same: they were rendered from the same synths
+  (`tools/sound_synths.js`, re-render with `node tools/render_sounds.mjs`)
+- The `$OCIO environment` config choice asks OpenColorIO for `$OCIO`
+  rather than reading the environment itself
+- `tools/` (the docs generator and the sound renderer) is left out of the
+  registry package
+- **Breaking:** the facility settings file is named by a pointer file,
+  `pipedream_facility.txt` in ComfyUI's user folder (survives pack updates),
+  else in the pack folder, holding the facility TOML's path. The
+  `PIPEDREAM_COMFYUI_CONFIG` environment variable is no longer read: deploy
+  a pointer file before updating (see docs/settings.md, "Moving from the
+  environment variable"). The settings summary, token panel and sidecar
+  `sources` name the pointer file used
+- Pipedream reads no environment variables and starts no programs
+- PD Sound's `custom URL` only plays files from the ComfyUI server itself: a
+  path under the pack's web folder, or a ComfyUI route such as
+  `/api/view?type=input&filename=done.wav` for a file in the input folder.
+  A link to another site plays the chime instead, so a shared workflow
+  can't make the browser fetch from elsewhere
+- [Pipeline integration](docs/pipeline.md): connecting ftrack, Flow,
+  Deadline or a publish tool through settings, sidecars, EXR metadata and
+  ComfyUI's own API, without a script-running node
+
+### PD Save
+- **preview wedge** is now **preview outputs**: it lists the path(s) a run
+  would write, with or without a wedge
+
+### PD Profiler accuracy
+- Real sizes from runs: each node's output shapes are recorded as it runs
+  and reused, while its inputs and everything upstream are unchanged,
+  wherever a size would otherwise be worked out from widgets or be unknown
+  (an EXR or sequence in PD Load, a model upscale, a custom resizer). Kept
+  for the last 16 prompts, and saved with the node times on the profiler
+- VAE Encode is a stage: the VAE's weights plus ComfyUI's encode estimate
+  per family. A latent made by VAE Encode gets its size from the image
+  chain, which the profiler now reads through PD Load (the file's header),
+  ComfyUI's Resize Image/Mask (every resize mode) and other V3 nodes
+  (MatchType outputs, DynamicCombo widgets). Before, such a latent was
+  "unknown" and the sampler and decode stages showed weights only
+- An encode or decode that doesn't fit whole counts one of ComfyUI's
+  fallback tiles (512 px, or 256 px for video VAEs) toward the peak, and the
+  report gives the untiled figure
+- RAM includes every image output upstream whose size is known (a large
+  loaded image and its resized copy both stay in RAM), even with no stage to
+  chart; the chart gives small parts (latents, pixels next to gigabytes of
+  weights) a visible sliver
+- The node no longer runs on every queue: like any ComfyUI node it re-runs
+  when its widgets or anything upstream change. A PD Save fed by its
+  `exr_metadata` no longer writes (or reports "nothing written") on every
+  queue of an unchanged graph
+- Verdicts follow ComfyUI's `load_models_gpu`: weights get the budget left
+  after the batch-1 sampling estimate and the OS margin. A stage that only
+  fits with cond and uncond run one at a time says so; cfg 1 uses the
+  batch-1 estimate. "over budget" now means the working memory alone
+  doesn't fit; a stage whose weights don't fit "offloads" (or "streams"
+  under Dynamic VRAM) part of them instead
+- The OS margin matches ComfyUI's (400 MB on Linux, 600 MB on Windows, or
+  `--reserve-vram`)
+- VAE decode falls back to tiled only when the decode memory itself
+  doesn't fit; VAE weights are offloaded first (except LTX 2.4's)
+- Models: MiniMax H3 (diffusion, VAE and frame mapping), Flux 2 VAE dtypes,
+  diffusers-layout UNets, LTX-2 audio VAE and vocoder in checkpoints,
+  plain fp8 files upcast on GPUs without fp8 compute, VAEs cast as a whole
+- File-name fallbacks use ComfyUI's memory factors (Wan 14B 2.30, HunyuanVideo
+  1.5 4.0, LTX 5.5, ...)
+- Cached nodes are reported as cached (ComfyUI sends no progress events for
+  them, so they showed as "not measured"). Only prompts with an enabled PD
+  Profiler are watched
+- `Wan22ImageToVideoLatent` applies `batch_size` only with a `start_image`,
+  as ComfyUI does
+- Measured runs also record device memory in use and Dynamic VRAM usage,
+  which include memory PyTorch's allocator doesn't count; the chart uses
+  the larger peak
+- [Profiler accuracy](docs/profiler-accuracy.md): how each number was
+  checked against ComfyUI's code, 73 real model headers, published
+  requirements and measured runs, with sources
+
+### Example workflows
+- Every workflow writes into `output/pipedream_demo/<workflow folder>/`
+  (07 and 08 used `wedges/05_prompt/` and `wedges/06_products/`), and
+  overwrites its own files when run again
+- Stale per-node `widgets_values_named` copies (out of date in places) are
+  removed from the workflow files; ComfyUI never read them
+
+### Tools
+- `tools/smoke_workflows.mjs` loads every example workflow in Nodes 2.0
+  and the classic frontend and queues the ones whose models are present
+
+### PD Output is now PD Save
+- Renamed to pair with PD Load, as ComfyUI's Load Image / Save Image do.
+  The node class is now `PDSave`; sidecars record `"node": "PDSave"`
+- `PDOutput` stays as a hidden alias (deprecated, out of search), so saved
+  workflows, API prompts and scripts that use it still load and run; older
+  sidecars are still recognised. The alias will go in a later minor release
+- The `[output]` settings table keeps its name
+- Example workflows use PD Save
+
+### Documentation
+- Demo clips (GIFs) on the PD Load, PD Wedge, PD Sound (with an mp4 that
+  has the sound), EXR metadata and OCIO node pages
+- The docs moved to one page per node, shown in ComfyUI's node help panel
+  (`web/docs/<Class>.md`, with the inputs and outputs table generated by
+  `tools/node_docs.py`), plus topic pages in `docs/` (tokens, wedges, EXR
+  metadata, alpha, settings, install) and a slim README that links to them
+
 ## 0.2.3 (2026-11-25)
 
 ### Copy Path replaces Explore

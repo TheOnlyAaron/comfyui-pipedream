@@ -9,7 +9,7 @@ turns it into the text shown on the node and ``build_chart`` into the
 data for the chart (``web/pd_profiler_chart.js``).  See docs/profiler.md.
 
 The walk follows links; at a PD Wedge only the selected row's input is
-followed (the queued row, else the solo row, else row 1), so one wedge
+followed (the solo row if set, else the queued row, else row 1), so one wedge
 job is profiled.  Socket types come from the node classes, which is how
 the walk finds, without a list of node names:
 
@@ -22,16 +22,21 @@ the walk finds, without a list of node names:
 * latent sources: the end of a LATENT chain; its width, height, length and
   batch widgets give the latent shape with ComfyUI's floor rounding.
 
-Memory is split into stages, because ComfyUI frees one model before the
-next loads: each text encoder, each sampler (weights + ComfyUI's
-``memory_required`` for a batch of two + the latent) and each VAE decode
-(weights + ComfyUI's ``memory_used_decode``).  The peak is the largest
-stage.  API nodes count as zero and are flagged.
+Memory is split into stages, because ComfyUI frees only as much as the
+next model load needs (models stay resident while there is room): each
+text encoder, each sampler (weights + ComfyUI's ``memory_required``, for a
+batch of two when it fits next to the weights, else one + the latent) and
+each VAE decode (weights + ComfyUI's ``memory_used_decode``).  The peak is
+the largest stage; verdicts follow ``load_models_gpu`` (see ``_verdicts``).
+API nodes count as zero and are flagged.  How each number was checked
+against ComfyUI and published models: docs/profiler-accuracy.md.
 
 ``env`` is a :class:`ComfyEnv`; outside ComfyUI (tests) it is built from
 plain callables.  Nothing here imports torch or ComfyUI directly.
 """
 
+import hashlib
+import json
 import math
 import os
 import re
@@ -59,7 +64,10 @@ from .wedge import (
 PROFILE_DIR = "pipedream_profiles"
 GIB = 1024 ** 3
 MIB = 1024 ** 2
-DEFAULT_RESERVE = 0.8 * GIB
+# ComfyUI's minimum_inference_memory: 0.8 GiB plus an OS margin (extra_reserved_memory:
+# 400 MB, 600 MB on Windows; --reserve-vram replaces the margin).
+DEFAULT_OS_MARGIN = (600 if os.name == "nt" else 400) * MIB
+DEFAULT_RESERVE = 0.8 * GIB + DEFAULT_OS_MARGIN
 FILE_INPUTS = {
     "unet_name": ("diffusion_models", "unet", "unet_gguf"),
     "ckpt_name": ("checkpoints",),
@@ -71,6 +79,11 @@ FILE_INPUTS = {
     "clip_name3": ("text_encoders", "clip", "clip_gguf"),
     "clip_name4": ("text_encoders", "clip", "clip_gguf"),
 }
+# Output types that take the type of the input they pass on.
+PASS_TYPES = ("*", "COMFY_MATCHTYPE_V3")
+LOAD_CLASSES = ("PDLoad",)
+# Image nodes whose output size can't be read from their widgets.
+SIZE_UNKNOWN = ("ImageUpscaleWithModel",)
 LATENT_CHANNEL_SCALES = {48: (16, 4), 32: (16, 4), 128: (32, 8), 16: (8, 4), 12: (8, 6), 4: (8, 1)}
 
 
@@ -107,7 +120,10 @@ class ComfyEnv:
     torch: object = None
     attention_fast: bool = True
     reserve: float = DEFAULT_RESERVE
+    os_margin: float = DEFAULT_OS_MARGIN
     gpu: bool = True
+    dynamic_vram: bool = False
+    vram_state: str = "NORMAL_VRAM"
 
 
 # ---------------------------------------------------------------------------
@@ -121,6 +137,7 @@ class Graph:
         self.prompt = prompt
         self.env = env
         self._info = {}
+        self.measured = {}  # node id -> output shapes from a run of the same inputs
 
     def node(self, nid) -> dict:
         return self.prompt.get(str(nid), {})
@@ -170,14 +187,19 @@ class Graph:
     def out_type(self, src, slot, depth=0) -> str:
         """
         The type of output *slot* of *src*.  A wildcard output (PD Wedge,
-        PD Switch) takes the type of the input it passes on.
+        PD Switch) or a V3 MatchType output (Resize Image/Mask) takes the
+        type of the input it passes on.
         """
-        returns = self.info(src).returns
+        info = self.info(src)
+        returns = info.returns
         typ = str(returns[slot]) if 0 <= slot < len(returns) else ""
-        if typ != "*" or depth > 8:
+        if typ not in PASS_TYPES or depth > 8:
             return typ
         for name, upstream, upslot in self.links(src):
-            if name.startswith("input_"):
+            spec = info.inputs.get(name)
+            declared = spec if isinstance(spec, str) else (
+                spec[0] if isinstance(spec, (list, tuple)) and spec else "")
+            if name.startswith("input_") or declared in PASS_TYPES:
                 found = self.out_type(upstream, upslot, depth + 1)
                 if found and found != "*":
                     return found
@@ -230,7 +252,11 @@ class Graph:
 
         Returns *default* when the input is computed at run time.
         """
-        raw = self.node(nid).get("inputs", {}).get(name, default)
+        inputs = self.node(nid).get("inputs", {})
+        if name not in inputs:
+            # V3 DynamicCombo sub-widgets arrive as "<combo>.<name>"
+            name = next((k for k in inputs if k.endswith("." + name)), name)
+        raw = inputs.get(name, default)
         if not is_link(raw):
             return raw
         src, slot = str(raw[0]), raw[1]
@@ -293,9 +319,22 @@ class Models:
             if name not in names or mf is None:
                 continue
             if name == "ckpt_name":
-                return mf, mf.subset(mfiles.CHECKPOINT_PREFIXES[role], strip=role == "vae"), filename
+                part = mf.subset(mfiles.CHECKPOINT_PREFIXES[role], strip=role in ("vae", "audio"))
+                if not part and mf.tensors:
+                    # No such section: ComfyUI loads a prefix-less file as the diffusion
+                    # model, and the checkpoint has no VAE / text encoder / audio part.
+                    return (mf, None, filename) if role == "diffusion" else (None, None, None)
+                return mf, part, filename
             return mf, None, filename
         return None, None, None
+
+    def audio(self, nid) -> dict | None:
+        """A checkpoint's bundled audio VAE and vocoder (LTX-2), as weights only."""
+        mf, tensors, filename = self._part(nid, "audio", ("ckpt_name",))
+        if mf is None or not tensors:
+            return None
+        return {"node": nid, "file": filename, "path": mf.path, "format": mf.format,
+                **mfiles.encoder_info(mf, tensors, self.env)}
 
     def diffusion(self, nid) -> dict | None:
         mf, tensors, filename = self._part(nid, "diffusion", ("unet_name", "ckpt_name"))
@@ -340,19 +379,26 @@ class Models:
 # Memory formulas
 # ---------------------------------------------------------------------------
 
-def sampling_bytes(latent_shape, model: dict, env: ComfyEnv) -> float:
+def sampling_bytes(latent_shape, model: dict, env: ComfyEnv, batch: int = 2) -> float:
     """
-    ComfyUI's ``BaseModel.memory_required`` for a batch of two (the
-    estimate ``sampler_helpers.estimate_memory`` loads models against).
+    ComfyUI's ``BaseModel.memory_required`` for the latent batch times
+    *batch*.  ``sampler_helpers.estimate_memory`` computes it for 2 (cond
+    and uncond together; it decides which other models to evict) and 1
+    (the minimum; the model's weights are loaded against this one).
     """
     if not latent_shape:
         return 0.0
-    shape = [latent_shape[0] * 2] + list(latent_shape[1:])
+    shape = [latent_shape[0] * batch] + list(latent_shape[1:])
     area = shape[0] * math.prod(shape[2:])
     factor = model.get("memory_usage_factor", 1.0)
     if env.attention_fast:
         return area * model.get("inference_bytes", 2) * 0.01 * factor * MIB
     return area * 0.15 * factor * MIB
+
+
+def _minimax(model, vae) -> bool:
+    family = str((model or {}).get("family", "")) + " " + str((vae or {}).get("family", ""))
+    return "MiniMax" in family
 
 
 def latent_scales(model: dict | None, vae: dict | None) -> tuple:
@@ -394,6 +440,12 @@ def _is_decoder(graph, nid) -> bool:
     return {"VAE", "LATENT"} <= types and "IMAGE" in graph.info(nid).returns
 
 
+def _is_vae_encoder(graph, nid) -> bool:
+    types = set(graph.input_types(nid).values())
+    return ({"VAE", "IMAGE"} <= types and "LATENT" in graph.info(nid).returns
+            and not types & {"MODEL", "GUIDER", "LATENT"})
+
+
 def _is_encoder(graph, nid) -> bool:
     types = set(graph.input_types(nid).values())
     return "CLIP" in types and "CONDITIONING" in graph.info(nid).returns
@@ -410,6 +462,17 @@ def _image_size(graph, nid, depth=0):
     """``(width, height, frames)`` of an IMAGE made by *nid*, or None."""
     if depth > 12:
         return None
+    shape = _measured_shape(graph, nid, "IMAGE", "tensor")
+    if shape and len(shape) == 4:
+        return shape[2], shape[1], shape[0]
+    if graph.cls(nid) in LOAD_CLASSES:
+        return _pd_load_size(graph, nid)
+    if graph.cls(nid) in SIZE_UNKNOWN:
+        return None
+    upstream = _input_named(graph, nid, "IMAGE")
+    if graph.cls(nid) == "ResizeImageMaskNode":
+        src = graph.chain(nid, upstream, "IMAGE") if upstream else []
+        return _resize_size(graph, nid, _image_size(graph, src[0], depth + 1) if src else None)
     w, h = graph.value(nid, "width"), graph.value(nid, "height")
     if isinstance(w, (int, float)) and isinstance(h, (int, float)) and w > 0 and h > 0:
         frames = graph.value(nid, "batch_size", graph.value(nid, "length", 1))
@@ -419,7 +482,6 @@ def _image_size(graph, nid, depth=0):
         size = graph.env.image_size(image)
         if size:
             return size[0], size[1], 1
-    upstream = _input_named(graph, nid, "IMAGE")
     if upstream:
         src = graph.chain(nid, upstream, "IMAGE")
         if src:
@@ -431,6 +493,96 @@ def _image_size(graph, nid, depth=0):
     return None
 
 
+def signature(graph, nid) -> str:
+    """
+    A short hash of *nid*'s inputs and everything upstream of it (classes,
+    literal values, links), so a shape measured in a run is only reused
+    while nothing it depends on has changed.
+    """
+    parts = []
+    for node in [str(nid)] + graph.upstream(nid):
+        inputs = graph.node(node).get("inputs", {})
+        parts.append([node, graph.cls(node), sorted(
+            (k, list(v[:2]) if is_link(v) else _plain(v)) for k, v in inputs.items()
+            if is_link(v) or isinstance(v, (str, int, float, bool)) or v is None)])
+    text = json.dumps(sorted(parts, key=lambda p: p[0]), default=str)
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _plain(value):
+    """24.0 and 24 alike: ComfyUI stores FLOAT inputs as floats, the browser sends 24."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def _measured_shape(graph, nid, wanted, kind):
+    """The shape of *nid*'s first *wanted*-typed output in the last matching run, or None."""
+    shapes = graph.measured.get(str(nid))
+    if not shapes:
+        return None
+    for slot, entry in enumerate(shapes):
+        if entry and entry.get("kind") == kind and graph.out_type(str(nid), slot) == wanted:
+            return list(entry["shape"])
+    return None
+
+
+def _pd_load_size(graph, nid):
+    """``(width, height, 1)`` of the single image a PD Load names, read from its header."""
+    name = graph.value(nid, "file")
+    if not isinstance(name, str) or not name.strip() or "{" in name or not graph.env.image_size:
+        return None
+    name = name.strip().strip('"')
+    base = graph.value(nid, "base_path")
+    if (graph.value(nid, "path_mode") == "absolute" and isinstance(base, str) and base.strip()
+            and not os.path.isabs(name)):
+        name = os.path.join(base.strip().strip('"'), name)
+    size = graph.env.image_size(name)
+    return (size[0], size[1], 1) if size else None
+
+
+def _resize_size(graph, nid, size):
+    """The output size of ComfyUI's Resize Image/Mask (``ResizeImageMaskNode``)."""
+    kind = graph.value(nid, "resize_type")
+    w, h = graph.value(nid, "width"), graph.value(nid, "height")
+    frames = size[2] if size else 1
+    if kind == "scale dimensions" and isinstance(w, int) and isinstance(h, int):
+        if w > 0 and h > 0:
+            return w, h, frames
+        if size and w > 0:
+            return w, max(1, round(size[1] * w / size[0])), frames
+        if size and h > 0:
+            return max(1, round(size[0] * h / size[1])), h, frames
+        if size:
+            return size
+    if size is None:
+        return None
+    sw, sh = size[0], size[1]
+    if kind == "scale by":
+        m = graph.value(nid, "multiplier")
+        return (round(sw * m), round(sh * m), frames) if isinstance(m, (int, float)) else None
+    if kind == "scale width" and isinstance(w, int) and w > 0:
+        return w, round(sh * w / sw), frames
+    if kind == "scale height" and isinstance(h, int) and h > 0:
+        return round(sw * h / sh), h, frames
+    if kind in ("scale longer dimension", "scale shorter dimension"):
+        target = graph.value(nid, "longer_size" if "longer" in kind else "shorter_size")
+        side = max(sw, sh) if "longer" in kind else min(sw, sh)
+        if isinstance(target, int) and target > 0:
+            return round(sw * target / side), round(sh * target / side), frames
+    if kind == "scale total pixels":
+        mp = graph.value(nid, "megapixels")
+        if isinstance(mp, (int, float)) and mp > 0:
+            k = (int(mp * 1024 * 1024) / (sw * sh)) ** 0.5
+            return round(sw * k), round(sh * k), frames
+    if kind == "scale to multiple":
+        m = graph.value(nid, "multiple")
+        if isinstance(m, int) and m > 1 and sw >= m and sh >= m:
+            return sw // m * m, sh // m * m, frames  # scaled to cover, then cropped
+        return size
+    return None
+
+
 def latent_of(graph, nid, model, vae, notes, warnings, depth=0) -> dict | None:
     """
     Shape of the LATENT made by *nid*: a latent source, or a sampler or
@@ -438,6 +590,16 @@ def latent_of(graph, nid, model, vae, notes, warnings, depth=0) -> dict | None:
     """
     if depth > 24:
         return None
+    measured = _measured_shape(graph, nid, "LATENT", "latent")
+    if measured and len(measured) in (4, 5) and not _minimax(model, vae):
+        spatial, temporal, _, _ = latent_scales(model, vae)
+        shape = measured
+        if len(shape) == 5:
+            frames = (shape[2] - 1) * temporal + 1
+            return _latent_result(nid, "run", shape, spatial, temporal, shape[0], frames,
+                                  shape[-1] * spatial, shape[-2] * spatial, graph, [])
+        return _latent_result(nid, "run", shape, spatial, 1, shape[0], shape[0],
+                              shape[-1] * spatial, shape[-2] * spatial, graph, [])
     if _is_sampler(graph, nid) or _input_named(graph, nid, "LATENT") and not _input_named(graph, nid, "VAE"):
         name = _input_named(graph, nid, "LATENT")
         chain = graph.chain(nid, name, "LATENT") if name else []
@@ -451,6 +613,8 @@ def latent_of(graph, nid, model, vae, notes, warnings, depth=0) -> dict | None:
     w, h = graph.value(nid, "width"), graph.value(nid, "height")
     length = graph.value(nid, "length", graph.value(nid, "video_frames", graph.value(nid, "num_frames")))
     batch = graph.value(nid, "batch_size", 1)
+    if graph.cls(nid) == "Wan22ImageToVideoLatent" and not any(n == "start_image" for n, _, _ in graph.links(nid)):
+        batch = 1  # without start_image the node ignores batch_size (nodes_wan.py)
     source = "widgets"
     if not (isinstance(w, (int, float)) and isinstance(h, (int, float))):
         pixels = _input_named(graph, nid, "IMAGE")
@@ -473,6 +637,18 @@ def latent_of(graph, nid, model, vae, notes, warnings, depth=0) -> dict | None:
     frames_out = 1
     if dims == 3:
         length = int(length) if isinstance(length, (int, float)) and length > 0 else 1
+        if _minimax(model, vae):
+            # MiniMax H3: frames snap up to 17k+5; latents are 5k+2 (nodes_minimax_h3.py).
+            frames_out = length if length <= 5 else length + (-(length - 5)) % 17
+            frames_out = max(5, frames_out)
+            lt = 2 if frames_out <= 5 else (frames_out - 5) // 17 * 5 + 2
+            shape.append(lt)
+            if frames_out != length:
+                warnings.append(f"{graph.label(nid)}: length {length} becomes {frames_out} frames "
+                                "(MiniMax H3 snaps frame counts up to 17k+5).")
+            shape += [h // spatial, w // spatial]
+            return _latent_result(nid, source, shape, spatial, temporal, batch, frames_out, w, h,
+                                  graph, warnings)
         lt = (length - 1) // temporal + 1
         shape.append(lt)
         frames_out = (lt - 1) * temporal + 1
@@ -481,14 +657,19 @@ def latent_of(graph, nid, model, vae, notes, warnings, depth=0) -> dict | None:
                             f"(frame counts are {temporal}k+1); use {frames_out} or "
                             f"{frames_out + temporal}.")
     shape += [h // spatial, w // spatial]
+    return _latent_result(nid, source, shape, spatial, temporal if dims == 3 else 1, batch,
+                          frames_out if dims == 3 else batch, w, h, graph, warnings)
+
+
+def _latent_result(nid, source, shape, spatial, temporal, batch, frames, w, h, graph, warnings):
+    """The latent entry of a report, warning when the size loses pixels."""
     out_w, out_h = shape[-1] * spatial, shape[-2] * spatial
     for side, asked, got in (("width", w, out_w), ("height", h, out_h)):
         if asked != got:
             warnings.append(f"{graph.label(nid)}: {side} {asked} decodes to {got}: ComfyUI drops "
                             f"the last {asked - got} px. Use {got + spatial} (crop after) or {got}.")
     return {"node": nid, "source": source, "shape": shape, "width": out_w, "height": out_h,
-            "frames": frames_out if dims == 3 else batch, "batch": batch, "spatial": spatial,
-            "temporal": temporal if dims == 3 else 1}
+            "frames": frames, "batch": batch, "spatial": spatial, "temporal": temporal}
 
 
 def _apply_latent_op(graph, nid, latent):
@@ -519,7 +700,7 @@ def _tile_shape(graph, nid, shape, vae) -> list:
         shape[-2], shape[-1] = min(shape[-2], side), min(shape[-1], side)
     temporal = graph.value(nid, "temporal_size")
     if len(shape) == 5 and isinstance(temporal, int) and temporal > 0 and vae["temporal"] > 1:
-        shape[2] = min(shape[2], max(1, temporal // vae["temporal"]))
+        shape[2] = min(shape[2], max(2, temporal // vae["temporal"]))
     return shape
 
 
@@ -577,16 +758,45 @@ def _model_loader(graph, nid):
     return chain[-1], loras
 
 
+def match_shapes(prompt: dict, env: ComfyEnv, runs: list) -> dict:
+    """
+    Output shapes recorded in earlier *runs* (``[{"prompt", "shapes"}]``,
+    oldest first) for the nodes of *prompt* whose :func:`signature` matches,
+    newest run first: ``{node id: shapes}``.
+    """
+    graph = Graph(prompt, env)
+    wanted = {}
+    for nid in prompt:
+        wanted.setdefault(signature(graph, nid), str(nid))
+    out = {}
+    for run in reversed(runs or []):
+        ran = Graph(run.get("prompt") or {}, env)
+        for nid, shapes in (run.get("shapes") or {}).items():
+            if nid in ran.prompt and any(shapes or ()):
+                target = wanted.get(signature(ran, nid))
+                if target and target not in out:
+                    out[target] = shapes
+    return out
+
+
 def build_profile(prompt: dict, node_id, env: ComfyEnv, budget: dict | None = None,
-                  timings: dict | None = None) -> dict:
+                  timings: dict | None = None, measured: dict | None = None) -> dict:
     """
     Profile what *node_id* reads from in *prompt*.
 
     *budget* is ``{"vram", "ram", "emulated", "machine"}`` (bytes); *timings*
-    maps node id to a measured ``{"seconds", "steps", "tokens", "class"}``.
+    maps node id to a measured ``{"seconds", "steps", "tokens", "class"}``,
+    with ``shapes`` and ``sig`` when its outputs were recorded; *measured*
+    maps node id to output shapes from :func:`match_shapes`.  A recorded
+    shape whose inputs still match wins over the one worked out from widgets.
     """
     node_id = str(node_id)
     graph = Graph(prompt, env)
+    for nid, timing in (timings or {}).items():
+        if (isinstance(timing, dict) and timing.get("shapes") and str(nid) in prompt
+                and timing.get("sig") == signature(graph, nid)):
+            graph.measured[str(nid)] = timing["shapes"]
+    graph.measured.update({str(k): v for k, v in (measured or {}).items() if str(k) in prompt})
     notes, warnings = [], []
     models = Models(graph, env, notes)
     up = graph.upstream(node_id)
@@ -595,6 +805,14 @@ def build_profile(prompt: dict, node_id, env: ComfyEnv, budget: dict | None = No
               "warnings": warnings, "api_nodes": [], "models": [], "latents": [],
               "stages": [], "loras": []}
 
+    if env.dynamic_vram:
+        notes.append("Dynamic VRAM is on: weights page in from RAM as needed, so an offload "
+                     "verdict means streaming (slower), not a failure.")
+    if env.vram_state in ("HIGH_VRAM", "SHARED"):
+        notes.append("--highvram / --gpu-only: models stay on the GPU and are not partly "
+                     "loaded, so a stage that doesn't fit runs out of memory instead of offloading.")
+    elif env.vram_state == "NO_VRAM":
+        notes.append("--novram: nearly all weights stream from RAM.")
     if not env.gpu:
         notes.append("No GPU on this machine: memory uses ComfyUI's GPU formulas and 16-bit "
                      "weights. Set vram_gb to budget against a card.")
@@ -611,7 +829,18 @@ def build_profile(prompt: dict, node_id, env: ComfyEnv, budget: dict | None = No
         chain = graph.chain(nid, vname, "VAE") if vname else []
         if chain and chain[-1] not in vae_by_loader:
             vae_by_loader[chain[-1]] = models.vae(chain[-1])
+    for nid in up:
+        if not _is_vae_encoder(graph, nid):
+            continue
+        vname = _input_named(graph, nid, "VAE")
+        chain = graph.chain(nid, vname, "VAE") if vname else []
+        if chain and chain[-1] not in vae_by_loader:
+            vae_by_loader[chain[-1]] = models.vae(chain[-1])
     flow_vae = next((v for v in vae_by_loader.values() if v), None)
+
+    for nid in reversed(up):
+        if _is_vae_encoder(graph, nid):
+            report["stages"].append(_vae_encode_stage(graph, nid, vae_by_loader))
 
     sampler_latents = {}
     for nid in reversed(up):
@@ -634,9 +863,11 @@ def build_profile(prompt: dict, node_id, env: ComfyEnv, budget: dict | None = No
         weights = (model or {}).get("loaded_bytes", 0)
         shape = latent["shape"] if latent else None
         working = sampling_bytes(shape, model, env) if model and shape else 0
+        single = sampling_bytes(shape, model, env, batch=1) if model and shape else 0
         latent_bytes = math.prod(shape) * 4 if shape else 0
         stage = {"kind": "sample", "node": nid, "label": graph.label(nid),
                  "weights": weights, "working": working, "extra": latent_bytes,
+                 "working_batched": working, "working_single": single,
                  "steps": _steps(graph, nid), "cfg": _cfg(graph, nid),
                  "tokens": _tokens(shape, model), "model": loader}
         if model is None:
@@ -658,18 +889,27 @@ def build_profile(prompt: dict, node_id, env: ComfyEnv, budget: dict | None = No
             latent = sampler_latents.get(lchain[0]) or latent_of(
                 graph, lchain[0], next(iter(diffusion_by_loader.values()), None), vae, notes, warnings)
         shape = latent["shape"] if latent else None
-        decode = None
+        decode = fallback_bytes = None
         tiled = "tile" in graph.cls(nid).lower()
         if vae and shape:
             one = [1] + list(shape[1:])
             if tiled:
                 one = _tile_shape(graph, nid, one, vae)
             decode = vae["_info"].decode_bytes(one)
+            if not tiled:
+                # ComfyUI's tiles after an out-of-memory error: 512 px (64 latent) for
+                # images, 256 px spatial tiles for video VAEs (VAE.decode)
+                side = 64 if len(one) == 4 else 256 // (vae["_info"].get("spatial") or 8)
+                fallback = one[:-2] + [min(one[-2], side), min(one[-1], side)]
+                fallback_bytes = vae["_info"].decode_bytes(fallback)
         frames = latent["frames"] * (latent["batch"] if len(shape or []) == 5 else 1) if latent else 0
-        out_bytes = latent["width"] * latent["height"] * 3 * 4 * frames if latent else 0
+        channels = 4 if (vae or {}).get("family") == "Qwen-Image 2.1" else 3
+        out_bytes = latent["width"] * latent["height"] * channels * 4 * frames if latent else 0
         stage = {"kind": "decode", "node": nid, "label": graph.label(nid),
                  "weights": (vae or {}).get("loaded_bytes", 0), "working": decode or 0,
                  "extra": 0, "frames_out": out_bytes, "tiled": tiled,
+                 "fallback_working": fallback_bytes,
+                 "vae_family": (vae or {}).get("family", ""),
                  "pixels": [latent["width"], latent["height"], frames] if latent else None}
         if vae is None:
             stage["unknown"] = "VAE file"
@@ -702,50 +942,167 @@ def build_profile(prompt: dict, node_id, env: ComfyEnv, budget: dict | None = No
                                             "weights": sum(f["loaded_bytes"] for f in files),
                                             "working": 0, "extra": 0})
 
+    for loader in diffusion_by_loader:
+        audio = models.audio(loader)
+        if audio:
+            report["models"].append(dict(audio, role="audio vae"))
     report["models"] = (
         [dict(m, role="diffusion") for m in diffusion_by_loader.values() if m]
         + [{k: v for k, v in dict(m, role="vae").items() if k != "_info"}
            for m in vae_by_loader.values() if m]
         + report["models"])
+    report["images_in"] = _images_in_ram(graph, up)
     _verdicts(report, env)
-    report["ram"] = _ram(report)
+    report["ram"] = _ram(report, env)
     report["wedge"] = _wedge(prompt, node_id, graph, up)
     report["time"] = estimate_time(report, graph, up, timings or {})
     return report
 
 
+def _vae_encode_stage(graph, nid, vae_by_loader) -> dict:
+    """
+    A VAE encode: the VAE's weights plus ComfyUI's ``memory_used_encode``
+    for one batch item (or one tile).
+    """
+    vname = _input_named(graph, nid, "VAE")
+    chain = graph.chain(nid, vname, "VAE") if vname else []
+    vae = vae_by_loader.get(chain[-1]) if chain else None
+    iname = _input_named(graph, nid, "IMAGE")
+    ichain = graph.chain(nid, iname, "IMAGE") if iname else []
+    size = _image_size(graph, ichain[0]) if ichain else None
+    tiled = "tile" in graph.cls(nid).lower()
+    stage = {"kind": "vae_encode", "node": nid, "label": graph.label(nid),
+             "weights": (vae or {}).get("loaded_bytes", 0), "working": 0, "extra": 0,
+             "tiled": tiled, "vae_family": (vae or {}).get("family", ""),
+             "pixels": list(size) if size else None}
+    if vae is None:
+        stage["unknown"] = "VAE file"
+        return stage
+    if size is None:
+        stage["unknown"] = "image size"
+        return stage
+    info = vae["_info"]
+    s = info.get("spatial") or 8
+    w, h, frames = size[0] // s * s, size[1] // s * s, size[2]
+    t = frames if info.get("temporal", 1) > 1 else 1
+    if tiled:
+        tile = graph.value(nid, "tile_size")
+        if isinstance(tile, int) and tile > 0:
+            w, h = min(w, tile), min(h, tile)
+        tframes = graph.value(nid, "temporal_size")
+        if isinstance(tframes, int) and tframes > 0:
+            t = min(t, tframes)
+    encode = info.encode_bytes(t, h, w)
+    if not tiled:
+        # ComfyUI's tiles after an out-of-memory error: 512 px for images, 256 px for video VAEs
+        side = 256 if info.get("temporal", 1) > 1 else 512
+        stage["fallback_working"] = info.encode_bytes(t, min(h, side), min(w, side))
+    if encode is None:
+        stage["unknown"] = "VAE encode estimate"
+    else:
+        stage["working"] = encode
+    return stage
+
+
 def _verdicts(report, env):
+    """
+    Each stage's verdict against the VRAM budget, following ComfyUI's
+    ``load_models_gpu``: a model's weights get the budget minus
+    max(minimum_inference_memory, batch-1 estimate + OS margin); when the
+    batch-2 estimate doesn't fit next to them, cond and uncond run one at a
+    time (samplers.py).  VAE weights are offloaded or paged before a decode
+    falls back to tiling; only an actual out-of-memory error tiles.
+    """
     budget = report["budget"].get("vram") or 0
-    available = max(0.0, budget - env.reserve) if budget else 0
+    margin = env.os_margin
+    stream = "streams" if env.dynamic_vram else "offloads"
     peak = None
     for stage in report["stages"]:
+        if stage["kind"] == "sample" and stage.get("working_single"):
+            single, batched = stage["working_single"], stage["working_batched"]
+            cfg = stage.get("cfg")
+            if isinstance(cfg, (int, float)) and cfg == 1.0:
+                stage["working"] = single
+                stage["note"] = "cfg 1: one pass per step"
+            elif budget and stage["weights"] + batched + stage["extra"] + margin > budget:
+                stage["working"] = single
+                stage["note"] = "cond and uncond run one at a time (both don't fit)"
         stage["total"] = stage["weights"] + stage["working"] + stage["extra"]
-        if not budget:
-            continue
-        need_working = stage["working"] + stage["extra"]
-        if stage["kind"] == "decode" and stage["working"] and stage["total"] > available:
-            stage["verdict"] = "tiled" if stage.get("tiled") else "falls back to tiled decode"
-        elif need_working > available:
-            stage["verdict"] = "does not fit"
-        elif stage["total"] > available:
-            stage["offload"] = stage["total"] - available
-            stage["verdict"] = "offloads"
-        else:
-            stage["verdict"] = "fits"
+        if budget:
+            if stage["kind"] in ("decode", "vae_encode"):
+                _decode_verdict(stage, budget, env, stream)
+            else:
+                reserve = max(env.reserve, stage["working"] + margin)
+                room = budget - reserve - stage["extra"]
+                if stage["working"] + stage["extra"] + margin > budget:
+                    stage["verdict"] = "does not fit"
+                elif stage["weights"] > room:
+                    stage["offload"] = stage["weights"] - max(0.0, room)
+                    stage["verdict"] = stream
+                else:
+                    stage["verdict"] = "fits"
         if peak is None or stage["total"] > peak["total"]:
             peak = stage
-    if peak is None and report["stages"]:
-        peak = max(report["stages"], key=lambda s: s["total"])
     report["peak"] = {"bytes": peak["total"], "node": peak["node"], "label": peak["label"],
                       "kind": peak["kind"]} if peak else None
 
 
-def _ram(report) -> dict:
-    weights = sum(m.get("loaded_bytes", 0) for m in report["models"])
+def _decode_verdict(stage, budget, env, stream):
+    """VAE decode: weights may be offloaded (not LTX 2.4's); the decode itself must fit."""
+    decode = stage["working"]
+    fixed = stage.get("vae_family") == "LTX 2.4"
+    room = budget - env.os_margin - decode
+    if not decode:
+        stage["verdict"] = "fits" if stage["weights"] <= budget - env.reserve else stream
+    elif decode + env.os_margin > budget or (fixed and stage["total"] + env.os_margin > budget):
+        step = "encode" if stage["kind"] == "vae_encode" else "decode"
+        stage["verdict"] = "tiled" if stage.get("tiled") else f"falls back to tiled {step}"
+        fallback = stage.get("fallback_working")
+        if fallback and not stage.get("tiled"):
+            stage["working_untiled"] = decode
+            stage["working"] = fallback
+            stage["total"] = stage["weights"] + fallback + stage["extra"]
+    elif stage["weights"] > room:
+        stage["offload"] = stage["weights"] - max(0.0, room)
+        stage["verdict"] = stream
+    else:
+        stage["verdict"] = "fits"
+
+
+def _images_in_ram(graph, up) -> int:
+    """
+    Bytes of every IMAGE output upstream whose size is known (float32, as
+    ComfyUI keeps each node's output in RAM).  VAE decodes are left out:
+    their frames are counted as ``frames_out``.
+    """
+    total = 0
+    for nid in up:
+        if _is_decoder(graph, nid):
+            continue
+        returns = graph.info(nid).returns
+        if not any(graph.out_type(nid, i) == "IMAGE" for i in range(len(returns))):
+            continue
+        size = _image_size(graph, nid)
+        if size:
+            total += size[0] * size[1] * 3 * 4 * size[2]
+    return total
+
+
+def _ram(report, env=None) -> dict:
+    """
+    System RAM: model weights plus decoded frames (float32).  With Dynamic
+    VRAM the weights are the memory-mapped files (stored size, reclaimable
+    page cache); otherwise ComfyUI holds the loaded weights in RAM when a
+    model is offloaded or between runs.
+    """
+    key = "stored_bytes" if env is not None and env.dynamic_vram else "loaded_bytes"
+    weights = sum(m.get(key, m.get("loaded_bytes", 0)) for m in report["models"])
     frames = sum(s.get("frames_out", 0) for s in report["stages"])
+    frames_in = report.get("images_in", 0)
     offload = max((s.get("offload", 0) for s in report["stages"]), default=0)
-    total = weights + frames
-    return {"weights": weights, "frames_out": frames, "offload": offload, "total": total}
+    total = weights + frames + frames_in
+    return {"weights": weights, "frames_out": frames, "frames_in": frames_in,
+            "offload": offload, "total": total}
 
 
 def _wedge(prompt, node_id, graph, up) -> dict | None:
@@ -846,16 +1203,23 @@ def _shared(graph, wedge, src) -> set:
 
 
 def timings_from_run(prompt, node_id, env, run: dict, report: dict) -> dict:
-    """Measured node times of this flow from a capture *run*, for later estimates."""
+    """
+    Measured node times of this flow from a capture *run*, for later
+    estimates, with each node's output shapes and the :func:`signature` of
+    the inputs they came from.
+    """
     graph = Graph(prompt, env)
     stages = {s["node"]: s for s in report.get("stages", []) if s["kind"] == "sample"}
     out = {}
     at = time.strftime("%Y-%m-%d %H:%M")
+    shapes = run.get("shapes") or {}
     for nid in graph.upstream(node_id):
         entry = run.get("nodes", {}).get(nid)
         if not entry or entry.get("cached"):
             continue
         item = {"seconds": round(entry["seconds"], 3), "class": graph.cls(nid), "at": at}
+        if any(shapes.get(nid) or ()):
+            item["shapes"], item["sig"] = shapes[nid], signature(graph, nid)
         stage = stages.get(nid)
         if stage:
             if stage.get("steps"):
@@ -864,6 +1228,17 @@ def timings_from_run(prompt, node_id, env, run: dict, report: dict) -> dict:
                 item["tokens"] = stage["tokens"]
         out[nid] = item
     return out
+
+
+def measured_peak(actual: dict | None):
+    """
+    The run's VRAM peak for the chart: the larger of torch's allocator peak
+    and the device memory in use at node ends (which also counts memory
+    Dynamic VRAM holds outside PyTorch's allocator, and other processes).
+    """
+    actual = actual or {}
+    values = [v for v in (actual.get("vram_peak"), actual.get("device_peak")) if v]
+    return max(values) if values else None
 
 
 def build_chart(report: dict, timings: dict | None = None, actual: dict | None = None) -> dict:
@@ -890,13 +1265,15 @@ def build_chart(report: dict, timings: dict | None = None, actual: dict | None =
             "label": s["label"], "models": s["weights"], "working": s["working"],
             "latents": latents, "total": s.get("total", s["weights"] + s["working"] + latents),
             "seconds": seconds, "verdict": s.get("verdict", ""), "offload": s.get("offload", 0),
+            "note": s.get("note", ""),
             "unknown": s.get("unknown", ""),
         })
     ram = report.get("ram") or {}
     return {"vram": budget.get("vram") or 0, "ram": budget.get("ram") or 0,
             "emulated": bool(budget.get("emulated")), "stages": stages,
-            "ram_use": {"models": ram.get("weights", 0), "pixels": ram.get("frames_out", 0)},
-            "measured_peak": (actual or {}).get("vram_peak")}
+            "ram_use": {"models": ram.get("weights", 0),
+                        "pixels": ram.get("frames_out", 0) + ram.get("frames_in", 0)},
+            "measured_peak": measured_peak(actual)}
 
 
 def profile_metadata(report: dict, actual: dict | None = None, prefix: str = "pipedream/",
@@ -969,6 +1346,8 @@ def profile_metadata(report: dict, actual: dict | None = None, prefix: str = "pi
             put("time_upstream_s", float(sum(n["seconds"] for n in ran)))
         if actual.get("vram_peak"):
             put("measured_peak_vram_gb", gb(actual["vram_peak"]))
+        if actual.get("device_peak"):
+            put("measured_device_vram_gb", gb(actual["device_peak"]))
         put("wedge_job", actual.get("job"))
     return ExrMetadata([table])
 
@@ -1025,8 +1404,8 @@ def _params(n) -> str:
     return f"{n / 1e9:.2f} B" if n >= 1e9 else f"{n / 1e6:.0f} M"
 
 
-STAGE_NAMES = {"encode": "text encode", "vision": "clip vision", "sample": "sample",
-               "decode": "VAE decode"}
+STAGE_NAMES = {"encode": "text encode", "vision": "clip vision", "vae_encode": "VAE encode",
+               "sample": "sample", "decode": "VAE decode"}
 
 
 def format_report(report: dict, actual: dict | None = None) -> str:
@@ -1076,7 +1455,8 @@ def format_report(report: dict, actual: dict | None = None) -> str:
             if m.get("params"):
                 detail.append(f"{_params(m['params'])} params")
             if m.get("dtype"):
-                detail.append(str(m["dtype"]))
+                detail.append(str(m["dtype"]) + (" (upcast to 16-bit: this GPU has no fp8 compute)"
+                                                 if m.get("fp8_upcast") else ""))
             detail.append(f"{fmt_bytes(m.get('loaded_bytes'))} loaded")
             lines.append(f"  {'':<13}" + " · ".join(detail))
         for lora in report.get("loras", []):
@@ -1087,14 +1467,15 @@ def format_report(report: dict, actual: dict | None = None) -> str:
         lines.append("")
         shape = latent["shape"]
         frames = f"{latent['frames']} frames, " if len(shape) == 5 else ""
+        run = " (measured in the last run)" if latent.get("source") == "run" else ""
         lines.append(f"Latent   #{latent['node']}  {latent['width']}×{latent['height']}, {frames}"
-                     f"batch {latent['batch']}")
+                     f"batch {latent['batch']}{run}")
         lines.append(f"         [{', '.join(str(d) for d in shape)}] · "
                      f"{math.prod(shape):,} values · {fmt_bytes(math.prod(shape) * 4)}")
 
     if report.get("stages"):
         lines.append("")
-        lines.append("Stages   VRAM; ComfyUI frees each model before the next, so the peak is the largest")
+        lines.append("Stages   VRAM; ComfyUI frees what the next model needs, so the peak is the largest")
         for i, s in enumerate(report["stages"], 1):
             name = STAGE_NAMES.get(s["kind"], s["kind"])
             if s.get("unknown"):
@@ -1104,7 +1485,8 @@ def format_report(report: dict, actual: dict | None = None) -> str:
             parts = f"{fmt_bytes(s['weights'])} weights"
             if s["working"]:
                 parts += f" + {fmt_bytes(s['working'])} " + (
-                    "decode" if s["kind"] == "decode" else "sampling")
+                    {"decode": "decode", "vae_encode": "encode"}.get(s["kind"], "sampling")
+                    + (" per tile" if s.get("working_untiled") else ""))
             extra = []
             if s["kind"] == "sample":
                 if s.get("steps"):
@@ -1112,13 +1494,19 @@ def format_report(report: dict, actual: dict | None = None) -> str:
                 if s.get("tokens"):
                     extra.append(f"{s['tokens']:,} tokens")
             verdict = s.get("verdict", "")
-            if s.get("offload"):
-                verdict = f"offloads {fmt_bytes(s['offload'])} to RAM (slower)"
+            if s.get("offload") and verdict == "streams":
+                verdict = f"streams {fmt_bytes(s['offload'])} of the weights from RAM (slower)"
+            elif s.get("offload"):
+                verdict = f"offloads {fmt_bytes(s['offload'])} of the weights to RAM (slower)"
+            elif s.get("working_untiled"):
+                verdict = f"{verdict} (untiled it needs {fmt_bytes(s['working_untiled'])})"
             elif verdict == "does not fit":
-                verdict = ("over budget: ComfyUI runs it with the weights offloaded (slower); "
-                           "far over, it can run out of memory")
+                verdict = ("over budget: even with every weight offloaded, ComfyUI's minimum "
+                           "estimate is over the card; likely out of memory")
             lines.append(f"  {i} {name:<12}{s['label']}  {parts} = {fmt_bytes(s['total'])}"
                          + (f"  {verdict}" if verdict else ""))
+            if s.get("note"):
+                extra.append(s["note"])
             if extra:
                 lines.append(f"    {'':<12}" + " · ".join(extra))
         peak = report.get("peak")
@@ -1129,8 +1517,9 @@ def format_report(report: dict, actual: dict | None = None) -> str:
         if ram.get("total"):
             of = f" of {fmt_bytes(budget['ram'])}" if budget.get("ram") else ""
             warn = "  ! more than the machine has" if budget.get("ram") and ram["total"] > budget["ram"] else ""
+            images = (f"images {fmt_bytes(ram['frames_in'])}, " if ram.get("frames_in") else "")
             lines.append(f"RAM      ~{fmt_bytes(ram['total'])}{of}: models {fmt_bytes(ram['weights'])}, "
-                         f"frames out {fmt_bytes(ram['frames_out'])} (float32 IMAGE){warn}")
+                         f"{images}frames out {fmt_bytes(ram['frames_out'])} (float32 IMAGE){warn}")
     else:
         lines.append("")
         lines.append("No sampler, VAE decode or text encoder upstream.")
@@ -1177,11 +1566,17 @@ def _format_actual(actual: dict) -> list:
         reserved = f", reserved {fmt_bytes(actual['vram_reserved'])}" if actual.get("vram_reserved") else ""
         lines.append(f"  peak VRAM {fmt_bytes(actual['vram_peak'])} allocated{reserved} "
                      f"(this machine: {fmt_bytes(actual.get('vram_total'))})")
+    if actual.get("device_peak"):
+        lines.append(f"  device memory in use, highest at a node end: {fmt_bytes(actual['device_peak'])} "
+                     "(includes memory outside PyTorch)")
+    if actual.get("dynamic_peak") is not None:
+        lines.append(f"  Dynamic VRAM held, highest at a node end: {fmt_bytes(actual['dynamic_peak'])} "
+                     "(weights paged in outside PyTorch's count)")
     if actual.get("job"):
         lines.append(f"  wedge job {actual['job']}")
     for m in actual.get("loaded_models", []):
-        lines.append(f"  loaded now: {m['name']} {fmt_bytes(m['size'])}, "
-                     f"{fmt_bytes(m['on_gpu'])} on the GPU")
+        where = f", {fmt_bytes(m['on_gpu'])} on the GPU" if actual.get("vram_total") else ""
+        lines.append(f"  loaded now: {m['name']} {fmt_bytes(m['size'])}{where}")
     source = actual.get("source")
     if source:
         lines.append(f"  input: {source}")
