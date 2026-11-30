@@ -30,7 +30,8 @@ can't be replaced, so everything below happens before the merge.
 - [ ] Nothing new a registry scan would flag: no `subprocess`, `eval`/`exec`,
       new environment reads or network calls. The scanner reads markdown too:
       no example code in shipped `.md` files (README, CHANGELOG, `web/docs/`).
-      `.comfyignore` still leaves out `tests/`, `.github/`, `tools/` and `docs/`.
+      `.comfyignore` still leaves out `/tests/`, `/.github/`, `/tools/` and `/docs/`,
+      anchored with a leading `/` (a bare `docs/` also drops `web/docs/`).
 
 - [ ] No branch has the bare version's name (`0.3.0`): the release creates
       a tag of that name, and a branch and tag with the same name make the
