@@ -39,6 +39,7 @@ from ..core.profiler import (
     NodeInfo,
     build_chart,
     build_profile,
+    match_shapes,
     estimate_time,
     fmt_bytes,
     format_report,
@@ -249,7 +250,10 @@ class PDProfiler:
                     "result": (ExrMetadata(),)}
         env = comfy_env()
         node_id = str(unique_id)
-        report = build_profile(prompt or {}, node_id, env, make_budget(vram_gb, ram_gb))
+        budget = make_budget(vram_gb, ram_gb)
+        # shapes recorded so far, this run's upstream nodes included
+        measured = match_shapes(prompt or {}, env, capture.recent_shapes())
+        report = build_profile(prompt or {}, node_id, env, budget, measured=measured)
         prompt_id = capture.current_prompt_id()
         run = capture.snapshot(prompt_id) if prompt_id else None
         graph = Graph(prompt or {}, env)
@@ -317,7 +321,9 @@ if routes is not None:
             def work():
                 env = comfy_env()
                 budget = make_budget(inputs.get("vram_gb", 0), inputs.get("ram_gb", 0))
-                report = build_profile(prompt, node_id, env, budget, data.get("timings") or {})
+                measured = match_shapes(prompt, env, capture.recent_shapes())
+                report = build_profile(prompt, node_id, env, budget, data.get("timings") or {},
+                                       measured)
                 return {"text": format_report(report), "report": report,
                         "chart": build_chart(report, data.get("timings") or {})}
 

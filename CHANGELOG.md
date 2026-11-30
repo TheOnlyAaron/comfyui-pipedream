@@ -24,6 +24,11 @@
   ComfyUI's own API, without a script-running node
 
 ### PD Profiler accuracy
+- Real sizes from runs: each node's output shapes are recorded as it runs
+  and reused, while its inputs and everything upstream are unchanged,
+  wherever a size would otherwise be worked out from widgets or be unknown
+  (an EXR or sequence in PD Load, a model upscale, a custom resizer). Kept
+  for the last 16 prompts, and saved with the node times on the profiler
 - VAE Encode is a stage: the VAE's weights plus ComfyUI's encode estimate
   per family. A latent made by VAE Encode gets its size from the image
   chain, which the profiler now reads through PD Load (the file's header),

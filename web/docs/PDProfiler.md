@@ -62,6 +62,7 @@ Reports what everything upstream of its `source` input will cost: models, latent
 - `enabled` makes the node run with the graph. It adds each upstream node's time (or "cached"), the run's VRAM peak, the models ComfyUI holds and the input received.
 - `vram_per_node` also measures each node's VRAM peak. It resets torch's peak counter as each node starts, so it is off by default (see its tooltip).
 - With `enabled` off the node does nothing on runs; **profile** still works.
+- Each run also records every node's output shapes. Until something upstream changes, **profile** uses the real sizes, so a size only known at run time (an EXR or sequence in PD Load, a model upscale, a custom resizer) is known after one run.
 - The node runs again only when something it reads changes: its own widgets or anything upstream (a new seed, a new wedge job). Re-queuing an unchanged graph reuses the last profile, as ComfyUI does for any node.
 
 ### Sidecar

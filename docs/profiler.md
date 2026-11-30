@@ -41,6 +41,8 @@ For using the node, see [PD Profiler](../web/docs/PDProfiler.md). This note cove
 
 **Image size** (for a latent made by VAE Encode, and for RAM) is read back along the IMAGE chain: a node's `width` / `height` widgets, `scale_by`, ComfyUI's Resize Image/Mask (every `resize_type`, with ComfyUI's rounding), a Load Image's file or a PD Load's single image (read from its header). Nodes that pass an image on unchanged (colour, filters, masks) keep the size they receive, as do V3 MatchType nodes. A node that changes size in a way its widgets don't show (Upscale Image using Model, or a custom resizer with other widget names) makes the size "only known at run time".
 
+**Measured sizes.** Each node's output shapes are recorded as it runs (a tensor's shape, a LATENT's `samples` shape), for the last 16 prompts. A shape is reused while the node's inputs and everything upstream of it are unchanged (a hash of classes, values and links), and it wins over the size worked out from widgets: after one run, a custom resizer, a model upscale or a PD Load of an EXR or a sequence has its real size. The shapes also travel with the node times in `properties.pd_profile_timings`, so they survive a restart for nodes that ran in a profiled queue. The report marks a latent "measured in the last run".
+
 **Sampling memory** is `BaseModel.memory_required`, which `comfy/sampler_helpers.estimate_memory` computes for twice the batch (cond and uncond together) and for the batch alone: `batch × prod(spatial dims) × dtype size × 0.01 × memory_usage_factor` MiB with xformers or flash attention, `× 0.15 × memory_usage_factor` MiB otherwise. ComfyUI marks this formula as needing tuning. How it compares with published and measured peaks: [Profiler accuracy](profiler-accuracy.md).
 
 **VAE decode memory** is the family's `memory_used_decode` from `comfy/sd.py` (Wan 2.1, Wan 2.2, LTX-Video, LTX 2.4, HunyuanVideo, HunyuanVideo 1.5, CogVideoX, Hunyuan image VAEs, KL/SD/SDXL/Flux, Flux 2, Qwen-Image 2.1) for one sample, or for one tile with tiled decode (`tile_size`, `temporal_size`).
@@ -67,6 +69,7 @@ With wedges, a node runs every job when it is downstream of a wedge or on a row'
 ComfyUI creates a `comfy_execution.progress.ProgressRegistry` for each prompt and calls its handlers' `start_handler` / `finish_handler` around every node. `core/capture.py` wraps the registry's constructor to register a read-only handler on each new registry whose prompt has an enabled PD Profiler (other prompts are left alone). It records:
 
 - wall-clock seconds per node, or "cached";
+- each node's output shapes (ComfyUI's `execution.get_output_data` is wrapped to read them; this part is kept for every prompt, as it touches no GPU state);
 - the prompt's VRAM peak (`torch.cuda.max_memory_allocated`, reset when the registry is created at prompt start);
 - with `vram_per_node` on any profiler in the prompt: each node's peak, by resetting the peak counter at each node start.
 

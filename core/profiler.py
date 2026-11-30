@@ -35,6 +35,8 @@ against ComfyUI and published models: docs/profiler-accuracy.md.
 plain callables.  Nothing here imports torch or ComfyUI directly.
 """
 
+import hashlib
+import json
 import math
 import os
 import re
@@ -135,6 +137,7 @@ class Graph:
         self.prompt = prompt
         self.env = env
         self._info = {}
+        self.measured = {}  # node id -> output shapes from a run of the same inputs
 
     def node(self, nid) -> dict:
         return self.prompt.get(str(nid), {})
@@ -459,6 +462,9 @@ def _image_size(graph, nid, depth=0):
     """``(width, height, frames)`` of an IMAGE made by *nid*, or None."""
     if depth > 12:
         return None
+    shape = _measured_shape(graph, nid, "IMAGE", "tensor")
+    if shape and len(shape) == 4:
+        return shape[2], shape[1], shape[0]
     if graph.cls(nid) in LOAD_CLASSES:
         return _pd_load_size(graph, nid)
     if graph.cls(nid) in SIZE_UNKNOWN:
@@ -484,6 +490,40 @@ def _image_size(graph, nid, depth=0):
             if size and isinstance(scale, (int, float)):
                 size = (round(size[0] * scale), round(size[1] * scale), size[2])
             return size
+    return None
+
+
+def signature(graph, nid) -> str:
+    """
+    A short hash of *nid*'s inputs and everything upstream of it (classes,
+    literal values, links), so a shape measured in a run is only reused
+    while nothing it depends on has changed.
+    """
+    parts = []
+    for node in [str(nid)] + graph.upstream(nid):
+        inputs = graph.node(node).get("inputs", {})
+        parts.append([node, graph.cls(node), sorted(
+            (k, list(v[:2]) if is_link(v) else _plain(v)) for k, v in inputs.items()
+            if is_link(v) or isinstance(v, (str, int, float, bool)) or v is None)])
+    text = json.dumps(sorted(parts, key=lambda p: p[0]), default=str)
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _plain(value):
+    """24.0 and 24 alike: ComfyUI stores FLOAT inputs as floats, the browser sends 24."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def _measured_shape(graph, nid, wanted, kind):
+    """The shape of *nid*'s first *wanted*-typed output in the last matching run, or None."""
+    shapes = graph.measured.get(str(nid))
+    if not shapes:
+        return None
+    for slot, entry in enumerate(shapes):
+        if entry and entry.get("kind") == kind and graph.out_type(str(nid), slot) == wanted:
+            return list(entry["shape"])
     return None
 
 
@@ -550,6 +590,16 @@ def latent_of(graph, nid, model, vae, notes, warnings, depth=0) -> dict | None:
     """
     if depth > 24:
         return None
+    measured = _measured_shape(graph, nid, "LATENT", "latent")
+    if measured and len(measured) in (4, 5) and not _minimax(model, vae):
+        spatial, temporal, _, _ = latent_scales(model, vae)
+        shape = measured
+        if len(shape) == 5:
+            frames = (shape[2] - 1) * temporal + 1
+            return _latent_result(nid, "run", shape, spatial, temporal, shape[0], frames,
+                                  shape[-1] * spatial, shape[-2] * spatial, graph, [])
+        return _latent_result(nid, "run", shape, spatial, 1, shape[0], shape[0],
+                              shape[-1] * spatial, shape[-2] * spatial, graph, [])
     if _is_sampler(graph, nid) or _input_named(graph, nid, "LATENT") and not _input_named(graph, nid, "VAE"):
         name = _input_named(graph, nid, "LATENT")
         chain = graph.chain(nid, name, "LATENT") if name else []
@@ -708,16 +758,45 @@ def _model_loader(graph, nid):
     return chain[-1], loras
 
 
+def match_shapes(prompt: dict, env: ComfyEnv, runs: list) -> dict:
+    """
+    Output shapes recorded in earlier *runs* (``[{"prompt", "shapes"}]``,
+    oldest first) for the nodes of *prompt* whose :func:`signature` matches,
+    newest run first: ``{node id: shapes}``.
+    """
+    graph = Graph(prompt, env)
+    wanted = {}
+    for nid in prompt:
+        wanted.setdefault(signature(graph, nid), str(nid))
+    out = {}
+    for run in reversed(runs or []):
+        ran = Graph(run.get("prompt") or {}, env)
+        for nid, shapes in (run.get("shapes") or {}).items():
+            if nid in ran.prompt and any(shapes or ()):
+                target = wanted.get(signature(ran, nid))
+                if target and target not in out:
+                    out[target] = shapes
+    return out
+
+
 def build_profile(prompt: dict, node_id, env: ComfyEnv, budget: dict | None = None,
-                  timings: dict | None = None) -> dict:
+                  timings: dict | None = None, measured: dict | None = None) -> dict:
     """
     Profile what *node_id* reads from in *prompt*.
 
     *budget* is ``{"vram", "ram", "emulated", "machine"}`` (bytes); *timings*
-    maps node id to a measured ``{"seconds", "steps", "tokens", "class"}``.
+    maps node id to a measured ``{"seconds", "steps", "tokens", "class"}``,
+    with ``shapes`` and ``sig`` when its outputs were recorded; *measured*
+    maps node id to output shapes from :func:`match_shapes`.  A recorded
+    shape whose inputs still match wins over the one worked out from widgets.
     """
     node_id = str(node_id)
     graph = Graph(prompt, env)
+    for nid, timing in (timings or {}).items():
+        if (isinstance(timing, dict) and timing.get("shapes") and str(nid) in prompt
+                and timing.get("sig") == signature(graph, nid)):
+            graph.measured[str(nid)] = timing["shapes"]
+    graph.measured.update({str(k): v for k, v in (measured or {}).items() if str(k) in prompt})
     notes, warnings = [], []
     models = Models(graph, env, notes)
     up = graph.upstream(node_id)
@@ -1113,16 +1192,23 @@ def _shared(graph, wedge, src) -> set:
 
 
 def timings_from_run(prompt, node_id, env, run: dict, report: dict) -> dict:
-    """Measured node times of this flow from a capture *run*, for later estimates."""
+    """
+    Measured node times of this flow from a capture *run*, for later
+    estimates, with each node's output shapes and the :func:`signature` of
+    the inputs they came from.
+    """
     graph = Graph(prompt, env)
     stages = {s["node"]: s for s in report.get("stages", []) if s["kind"] == "sample"}
     out = {}
     at = time.strftime("%Y-%m-%d %H:%M")
+    shapes = run.get("shapes") or {}
     for nid in graph.upstream(node_id):
         entry = run.get("nodes", {}).get(nid)
         if not entry or entry.get("cached"):
             continue
         item = {"seconds": round(entry["seconds"], 3), "class": graph.cls(nid), "at": at}
+        if any(shapes.get(nid) or ()):
+            item["shapes"], item["sig"] = shapes[nid], signature(graph, nid)
         stage = stages.get(nid)
         if stage:
             if stage.get("steps"):
@@ -1370,8 +1456,9 @@ def format_report(report: dict, actual: dict | None = None) -> str:
         lines.append("")
         shape = latent["shape"]
         frames = f"{latent['frames']} frames, " if len(shape) == 5 else ""
+        run = " (measured in the last run)" if latent.get("source") == "run" else ""
         lines.append(f"Latent   #{latent['node']}  {latent['width']}×{latent['height']}, {frames}"
-                     f"batch {latent['batch']}")
+                     f"batch {latent['batch']}{run}")
         lines.append(f"         [{', '.join(str(d) for d in shape)}] · "
                      f"{math.prod(shape):,} values · {fmt_bytes(math.prod(shape) * 4)}")
 

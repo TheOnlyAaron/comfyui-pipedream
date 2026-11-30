@@ -491,7 +491,7 @@ class RobustnessTests(ProfilerCase):
         self.assertEqual(self.profile(prompt)["latents"][0]["shape"][0], 3)
 
 
-class ImageChainTests(ProfilerCase):
+class ImageChainCase(ProfilerCase):
     def setUp(self):
         super().setUp()
         added = {
@@ -515,6 +515,8 @@ class ImageChainTests(ProfilerCase):
         prompt["6"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["37", 0], "vae": ["3", 0]}}
         return prompt
 
+
+class ImageChainTests(ImageChainCase):
     def test_pd_load_resize_and_vae_encode(self):
         report = self.profile(self.prompt(**{"resize_type": "scale dimensions", "resize_type.width": 1280,
                                              "resize_type.height": 0, "resize_type.crop": "center"}))
@@ -550,3 +552,63 @@ class ImageChainTests(ProfilerCase):
         report = self.profile(prompt)
         self.assertEqual(report["latents"], [])
         self.assertTrue(any("only known at run time" in n for n in report["notes"]))
+
+
+class MeasuredShapeTests(ImageChainCase):
+    def test_measured_shapes_fill_unknown_sizes(self):
+        prompt = self.prompt(**{"resize_type": "scale by", "resize_type.multiplier": 1.0})
+        prompt["37"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"image": ["35", 0]}}
+        self.assertEqual(self.profile(prompt)["latents"], [])
+        graph = pf.Graph(prompt, self.env)
+        run = {"nodes": {n: {"seconds": 1.0} for n in ("35", "37", "6")},
+               "shapes": {"37": [{"kind": "tensor", "shape": [1, 3200, 4000, 3]}],
+                          "6": [{"kind": "latent", "shape": [1, 16, 1, 400, 500]}]}}
+        timings = pf.timings_from_run(prompt, "9", self.env, run, self.profile(prompt))
+        self.assertEqual(timings["37"]["sig"], pf.signature(graph, "37"))
+        report = self.profile(prompt, timings=timings)
+        self.assertEqual(report["latents"][0]["shape"], [1, 16, 1, 400, 500])
+        self.assertEqual(report["latents"][0]["source"], "run")
+        encode = next(s for s in report["stages"] if s["kind"] == "vae_encode")
+        self.assertEqual(encode["pixels"], [4000, 3200, 1])
+
+    def test_changed_inputs_ignore_old_shapes(self):
+        prompt = self.prompt(**{"resize_type": "scale by", "resize_type.multiplier": 1.0})
+        prompt["37"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"image": ["35", 0]}}
+        run = {"nodes": {"37": {"seconds": 1.0}},
+               "shapes": {"37": [{"kind": "tensor", "shape": [1, 3200, 4000, 3]}]}}
+        timings = pf.timings_from_run(prompt, "9", self.env, run, self.profile(prompt))
+        prompt["35"]["inputs"]["file"] = "pipedream/b.jpg"
+        report = self.profile(prompt, timings=timings)
+        encode = next(s for s in report["stages"] if s["kind"] == "vae_encode")
+        self.assertIsNone(encode["pixels"])
+
+    def test_signature_ignores_int_float(self):
+        a = {"1": {"class_type": "X", "inputs": {"fps": 24}}}
+        b = {"1": {"class_type": "X", "inputs": {"fps": 24.0}}}
+        self.assertEqual(pf.signature(pf.Graph(a, self.env), "1"), pf.signature(pf.Graph(b, self.env), "1"))
+
+    def test_output_shapes_summary(self):
+        from core import capture
+
+        class T:
+            def __init__(self, *shape):
+                self.shape, self.dtype = shape, "f"
+        out = capture.output_shapes([[T(1, 64, 64, 3)], [{"samples": T(1, 4, 8, 8)}], ["text"], []])
+        self.assertEqual(out, [{"kind": "tensor", "shape": [1, 64, 64, 3]},
+                               {"kind": "latent", "shape": [1, 4, 8, 8]}, None, None])
+
+    def test_match_shapes_from_recent_runs(self):
+        prompt = self.prompt(**{"resize_type": "scale by", "resize_type.multiplier": 1.0})
+        prompt["37"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"image": ["35", 0]}}
+        older = {"prompt": json.loads(json.dumps(prompt)),
+                 "shapes": {"37": [{"kind": "tensor", "shape": [1, 100, 100, 3]}]}}
+        newer = {"prompt": json.loads(json.dumps(prompt)),
+                 "shapes": {"37": [{"kind": "tensor", "shape": [1, 3200, 4000, 3]}]}}
+        other = json.loads(json.dumps(prompt))
+        other["35"]["inputs"]["file"] = "pipedream/b.jpg"
+        stale = {"prompt": other, "shapes": {"37": [{"kind": "tensor", "shape": [1, 8, 8, 3]}]}}
+        measured = pf.match_shapes(prompt, self.env, [older, newer, stale])
+        self.assertEqual(measured, {"37": [{"kind": "tensor", "shape": [1, 3200, 4000, 3]}]})
+        report = pf.build_profile(prompt, "9", self.env, measured=measured)
+        encode = next(s for s in report["stages"] if s["kind"] == "vae_encode")
+        self.assertEqual(encode["pixels"], [4000, 3200, 1])

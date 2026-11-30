@@ -12,7 +12,13 @@ registry of a prompt with an enabled PD Profiler gets :class:`RunCapture`, a rea
   which includes memory outside PyTorch's allocator) and Dynamic VRAM's
   own usage, both sampled as each node finishes;
 * per node VRAM peaks, only when a PD Profiler in the prompt has
-  ``vram_per_node`` on (the peak is reset as each node starts).
+  ``vram_per_node`` on (the peak is reset as each node starts);
+* per node output shapes: each tensor output's shape, and a LATENT's
+  ``samples`` shape.  ComfyUI's ``execution.get_output_data`` is wrapped to
+  read what a node returned.  Shapes are kept for the last few prompts of
+  any kind with the prompt itself (``recent_shapes``), so a size that is
+  only known at run time is known once the node has run; reading a shape
+  costs nothing on the GPU.
 
 Nothing is changed in what ComfyUI does or sends.  On ComfyUI versions
 without the progress registry, ``install()`` returns False and runs carry
@@ -26,9 +32,11 @@ import time
 from collections import OrderedDict
 
 KEEP_RUNS = 8
+KEEP_SHAPES = 16
 PROFILER_CLASS = "PDProfiler"
 
 _runs: OrderedDict = OrderedDict()
+_shapes: OrderedDict = OrderedDict()
 _installed = None
 
 
@@ -58,6 +66,59 @@ def _dynamic_usage():
         return int(control.get_total_vram_usage())
     except Exception:
         return None
+
+
+def output_shapes(output) -> list:
+    """
+    One entry per output slot: ``{"kind": "tensor" | "latent", "shape": [...]}``
+    for the first value of the slot, or None for anything else.
+    """
+    out = []
+    for slot in output if isinstance(output, (list, tuple)) else ():
+        value = slot[0] if isinstance(slot, (list, tuple)) and slot else None
+        kind = "tensor"
+        if isinstance(value, dict):
+            value, kind = value.get("samples"), "latent"
+        shape = getattr(value, "shape", None)
+        if shape is not None and hasattr(value, "dtype"):
+            out.append({"kind": kind, "shape": [int(d) for d in shape]})
+        else:
+            out.append(None)
+    return out
+
+
+def _watch_outputs() -> bool:
+    """Wrap ``execution.get_output_data`` to record output shapes of captured prompts."""
+    try:
+        import execution  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+    original = getattr(execution, "get_output_data", None)
+    if original is None or getattr(original, "_pipedream", False):
+        return original is not None
+
+    async def get_output_data(prompt_id, unique_id, *args, **kwargs):
+        result = await original(prompt_id, unique_id, *args, **kwargs)
+        try:
+            record = _shapes.get(prompt_id)
+            if record is not None and not result[3]:
+                shapes = output_shapes(result[0])
+                record["shapes"][str(unique_id)] = shapes
+                entry = _runs.get(prompt_id)
+                if entry is not None:
+                    entry.setdefault("shapes", {})[str(unique_id)] = shapes
+        except Exception:
+            pass
+        return result
+
+    get_output_data._pipedream = True
+    execution.get_output_data = get_output_data
+    return True
+
+
+def recent_shapes() -> list:
+    """``[{"prompt", "shapes": {node id: output_shapes}}]`` for the last prompts, oldest first."""
+    return list(_shapes.values())
 
 
 def run(prompt_id) -> dict | None:
@@ -185,6 +246,13 @@ def install() -> bool:
     def __init__(self, prompt_id, dynprompt, *args, **kwargs):
         original(self, prompt_id, dynprompt, *args, **kwargs)
         try:
+            _shapes[prompt_id] = {"prompt": dict(getattr(dynprompt, "original_prompt", None) or {}),
+                                  "shapes": {}}
+            while len(_shapes) > KEEP_SHAPES:
+                _shapes.popitem(last=False)
+        except Exception:
+            pass
+        try:
             profilers = _profilers(dynprompt)
             if profilers:
                 per_node = any(p.get("vram_per_node") is True for p in profilers)
@@ -193,6 +261,7 @@ def install() -> bool:
             print(f"[Pipedream] PD Profiler could not watch this run: {exc}", file=sys.stderr)
 
     registry.__init__ = __init__
+    _watch_outputs()
     _installed = True
     return True
 
