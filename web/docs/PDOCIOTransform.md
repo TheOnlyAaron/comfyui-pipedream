@@ -2,7 +2,7 @@
 
 Converts an image between two OpenColorIO colourspaces, optionally through a look. Use it to move generated sRGB images into scene-linear `ACEScg` before writing EXR, or between any two spaces of a studio config.
 
-![PD OCIO Transform](media/PDOCIOTransform.png)
+<img src="media/PDOCIOTransform.png" alt="PD OCIO Transform" width="100%">
 
 ## Typical use
 1. Choose `config` (the built-in ACES studio config works with no setup).
@@ -11,9 +11,9 @@ Converts an image between two OpenColorIO colourspaces, optionally through a loo
 
 [05 Colour with OCIO](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/05_color_ocio) converts sRGB to `ACEScg` and writes `color_acescg.exr`.
 
-![OCIO transform, display and LUT chain](media/group_ocio.png)
+<img src="media/group_ocio.png" alt="OCIO transform, display and LUT chain" width="100%">
 
-![OCIO: an EXR loaded as is or as sRGB, a manual transform, and an ACES workflow with working and display colour spaces](media/PDOCIO_demo.gif)
+<img src="media/PDOCIO_demo.gif" alt="OCIO: an EXR loaded as is or as sRGB, a manual transform, and an ACES workflow with working and display colour spaces" width="100%">
 
 ## How it works
 - **config:** `$OCIO environment` (the config in the `OCIO` variable, else the built-in ACES studio config), `ACES studio (built-in)`, `ACES cg (built-in)`, or `custom file` (then `config_path` is shown).

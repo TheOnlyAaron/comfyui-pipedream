@@ -2,7 +2,7 @@
 
 Applies an OpenColorIO display/view transform, such as the ACES output transform for an sRGB monitor, or its inverse. Use it to preview scene-linear images the way a display shows them.
 
-![PD OCIO Display](media/PDOCIODisplay.png)
+<img src="media/PDOCIODisplay.png" alt="PD OCIO Display" width="100%">
 
 ## Typical use
 1. Choose `config` and set `in_colorspace` to the scene space of the image (for example `ACEScg`).
@@ -11,9 +11,9 @@ Applies an OpenColorIO display/view transform, such as the ACES output transform
 
 [05 Colour with OCIO](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/05_color_ocio) applies the ACES 2.0 SDR output transform.
 
-![OCIO transform, display and LUT chain](media/group_ocio.png)
+<img src="media/group_ocio.png" alt="OCIO transform, display and LUT chain" width="100%">
 
-![OCIO: an EXR loaded as is or as sRGB, a manual transform, and an ACES workflow with working and display colour spaces](media/PDOCIO_demo.gif)
+<img src="media/PDOCIO_demo.gif" alt="OCIO: an EXR loaded as is or as sRGB, a manual transform, and an ACES workflow with working and display colour spaces" width="100%">
 
 ## How it works
 - **config** works as on [PD OCIO Transform](https://github.com/theonlyaaron/comfyui-pipedream/blob/main/web/docs/PDOCIOTransform.md): `$OCIO environment`, the built-in ACES configs, or `custom file` with `config_path`.

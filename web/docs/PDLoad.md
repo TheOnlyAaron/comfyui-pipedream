@@ -2,7 +2,7 @@
 
 Loads an image, an image sequence or a video from any local or network path, and reads back what PD Save wrote: its tokens, its sequence and its EXR metadata. Use it for plates and renders that live outside ComfyUI's input folder.
 
-![PD Load](media/PDLoad.png)
+<img src="media/PDLoad.png" alt="PD Load" width="100%">
 
 ## Typical use
 1. Paste a file's full path into `file` (Explorer: shift+right click, *Copy as path*), or drop files on the node's drop zone.
@@ -11,9 +11,9 @@ Loads an image, an image sequence or a video from any local or network path, and
 
 [02 Load and save](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/02_load_and_save) loads a file, writes a sequence and reads it back with `sequence_mode`. [03 Video frames](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/03_video_frames) reads an mp4 back as a clip.
 
-![PD Load to PD Save to read back](media/group_load_save.png)
+<img src="media/group_load_save.png" alt="PD Load to PD Save to read back" width="100%">
 
-![PD Load: drag and drop, relative and absolute paths, pasting a path, the details panel, video and image sequences](media/PDLoad_demo.gif)
+<img src="media/PDLoad_demo.gif" alt="PD Load: drag and drop, relative and absolute paths, pasting a path, the details panel, video and image sequences" width="100%">
 
 ## How it works
 

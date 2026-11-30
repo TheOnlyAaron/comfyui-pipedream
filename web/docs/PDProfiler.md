@@ -2,7 +2,7 @@
 
 Reports what everything upstream of its `source` input will cost: models, latent sizes, VRAM and RAM per stage, time and API nodes. It evaluates without running the graph, and measures real runs. Use it to find out whether a workflow fits a card before you queue it.
 
-![PD Profiler](media/PDProfiler.png)
+<img src="media/PDProfiler.png" alt="PD Profiler" width="100%">
 
 ## Typical use
 1. Connect `source` to anything: PD Save's `images`, or a branch off a flow.
@@ -12,9 +12,7 @@ Reports what everything upstream of its `source` input will cost: models, latent
 
 [06 Wedge basics](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/06_wedge_basics) puts a profiler after PD Save, with a sidecar per wedge job.
 
-![PD Profiler branched off a flow](media/group_profiler.png)
-
-<!-- media: clip, 10 s: the profiler chart updating after a run -->
+<img src="media/group_profiler.png" alt="PD Profiler branched off a flow" width="100%">
 
 ## How it works
 

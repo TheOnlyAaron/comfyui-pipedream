@@ -2,7 +2,7 @@
 
 Routes one of up to 8 inputs, of any type, to a single output. Use it to pick between alternatives (two frames, two models, two prompts) from one widget or from a number computed elsewhere.
 
-![PD Switch](media/PDSwitch.png)
+<img src="media/PDSwitch.png" alt="PD Switch" width="100%">
 
 ## Typical use
 1. Connect the alternatives to `input_1`, `input_2`... A spare input appears as you connect each.
@@ -11,7 +11,7 @@ Routes one of up to 8 inputs, of any type, to a single output. Use it to pick be
 
 [03 Video frames](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/03_video_frames) switches between two frames with `select` 0 or 1.
 
-![PD Switch choosing between inputs](media/group_switch.png)
+<img src="media/group_switch.png" alt="PD Switch choosing between inputs" width="100%">
 
 ## How it works
 - **Inputs:** 2 to 8, auto-growing. There is always one spare after the highest connected input, and unused ones at the end shrink away.

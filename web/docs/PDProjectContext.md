@@ -2,7 +2,7 @@
 
 Holds the shot details of a workflow (`project`, `sequence`, `shot`, `version`, `user`) and turns each into a token. Use it as the root token source for PD Save, PD Load and PD Tokens To String, so a path is built from shot details instead of typed by hand.
 
-![PD Project Context](media/PDProjectContext.png)
+<img src="media/PDProjectContext.png" alt="PD Project Context" width="100%">
 
 ## Typical use
 1. Fill in `project`, `sequence`, `shot` and `version`.
@@ -12,7 +12,7 @@ Holds the shot details of a workflow (`project`, `sequence`, `shot`, `version`, 
 
 [01 Tokens](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/01_tokens) shows the tokens and previews them. [02 Load and save](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/02_load_and_save) carries them into an EXR sequence's header.
 
-![Project Context to Custom Context to Tokens To String and PD Save](media/group_context_tokens.png)
+<img src="media/group_context_tokens.png" alt="Project Context to Custom Context to Tokens To String and PD Save" width="100%">
 
 ## How it works
 

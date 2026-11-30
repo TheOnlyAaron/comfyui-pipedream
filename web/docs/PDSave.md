@@ -4,7 +4,7 @@ Writes images (png, exr, jpg, webp) or video (mp4, mov, webm) to a path built fr
 
 PD Save was called PD Output before 0.3.0. Old workflows still load.
 
-![PD Save](media/PDSave.png)
+<img src="media/PDSave.png" alt="PD Save" width="100%">
 
 ## Typical use
 1. Put a PD Project Context (and optionally a PD Custom Context) upstream and connect its `context` to PD Save.
@@ -14,7 +14,7 @@ PD Save was called PD Output before 0.3.0. Old workflows still load.
 
 [02 Load and save](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/02_load_and_save) writes an EXR sequence with a sidecar and header metadata, then reads it back. [06 Wedge basics](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/06_wedge_basics) names files with a wedge token.
 
-![PD Load to PD Save to read back](media/group_load_save.png)
+<img src="media/group_load_save.png" alt="PD Load to PD Save to read back" width="100%">
 
 ## How it works
 
@@ -45,7 +45,7 @@ PD Save was called PD Output before 0.3.0. Old workflows still load.
 - `exr_colorspace` **sRGB to linear** decodes sRGB images with the sRGB curve (no OCIO). **as is** writes values unchanged. For other spaces, put [PD OCIO Transform](https://github.com/theonlyaaron/comfyui-pipedream/blob/main/web/docs/PDOCIOTransform.md) first.
 - **exr metadata** inputs write header attributes. They appear for exr only, with a spare one after the last connected (up to 8). They are merged frame by frame, later inputs winning on the same name. With none connected, no metadata is written beyond FFmpeg's defaults (`writer`, `gamma`). See [EXR metadata](https://github.com/theonlyaaron/comfyui-pipedream/blob/main/docs/exr-metadata.md).
 
-![PD Load / context nodes to PD EXR Metadata Merge to PD Save](media/group_metadata.png)
+<img src="media/group_metadata.png" alt="PD Load / context nodes to PD EXR Metadata Merge to PD Save" width="100%">
 
 ### Alpha
 - Alpha comes from the `alpha` input (a MASK, or an IMAGE or VIDEO's luminance; one frame or one per frame) or from the images' fourth channel.
@@ -66,7 +66,6 @@ PD Save was called PD Output before 0.3.0. Old workflows still load.
 - **Copy Path** copies the full path of the first file written by the last run (the first frame of a sequence). It works from any browser, and the path is stored on the node so it survives a save.
 - The panel lists every token with its value after a run. The preview shows what was written; EXR, ProRes and files outside the output folder get a downscaled preview, and video plays as a clip.
 
-<!-- media: clip, 10 s: Copy Path after a run, pasted into a file browser -->
 
 ### What is hidden when
 Widgets and sockets that do not apply are hidden, never while linked:

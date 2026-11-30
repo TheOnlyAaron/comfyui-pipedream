@@ -2,7 +2,7 @@
 
 Resolves a token template to plain text. Use it for prompts, titles, or the path widgets of other nodes, and to check what a template will give before PD Save writes anything.
 
-![PD Tokens To String](media/PDTokensToString.png)
+<img src="media/PDTokensToString.png" alt="PD Tokens To String" width="100%">
 
 ## Typical use
 1. Connect a context (PD Project Context, PD Custom Context) to `context`.
@@ -12,7 +12,7 @@ Resolves a token template to plain text. Use it for prompts, titles, or the path
 
 [01 Tokens](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/01_tokens) has three templates with their results.
 
-![Project Context to Custom Context to Tokens To String and PD Save](media/group_context_tokens.png)
+<img src="media/group_context_tokens.png" alt="Project Context to Custom Context to Tokens To String and PD Save" width="100%">
 
 ## How it works
 - Tokens come from `context` plus the automatic `{date}` (`YYYYMMDD`), `{time}` (`HHMMSS`) and `{frame}`.

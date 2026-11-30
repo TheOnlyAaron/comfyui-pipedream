@@ -2,7 +2,7 @@
 
 Plays a sound in the browser when its point in the graph runs, or when the whole queue finishes. Use it to hear progress through a long graph, or to be told when a queue is done.
 
-![PD Sound](media/PDSound.png)
+<img src="media/PDSound.png" alt="PD Sound" width="100%">
 
 ## Typical use
 1. Inline: wire anything through `value` (it passes on untouched). With `play_when` **node reached**, the sound plays when the flow gets there.
@@ -11,7 +11,7 @@ Plays a sound in the browser when its point in the graph runs, or when the whole
 
 [04 Sound](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/04_sound) has an inline `ding`, a `chime` at the end of the queue, and the error buzzer.
 
-![PD Sound: a sound each time the node is reached, and a chime when the whole queue finishes](media/PDSound_demo.gif)
+<img src="media/PDSound_demo.gif" alt="PD Sound: a sound each time the node is reached, and a chime when the whole queue finishes" width="100%">
 
 The clip has no sound as a GIF: [play it with sound](media/PDSound_demo.mp4).
 

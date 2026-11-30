@@ -2,7 +2,7 @@
 
 Adds your own key/value tokens (`{task}`, `{department}`, `{client}`...) on top of a context. Use it for any detail PD Project Context does not have, and to add your own keys to EXR headers.
 
-![PD Custom Context](media/PDCustomContext.png)
+<img src="media/PDCustomContext.png" alt="PD Custom Context" width="100%">
 
 ## Typical use
 1. Connect a PD Project Context's `context` (optional).
@@ -12,7 +12,7 @@ Adds your own key/value tokens (`{task}`, `{department}`, `{client}`...) on top 
 
 [01 Tokens](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/01_tokens) adds `task` and `client`. [02 Load and save](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/02_load_and_save) writes `client` into the EXR header.
 
-![Project Context to Custom Context to Tokens To String and PD Save](media/group_context_tokens.png)
+<img src="media/group_context_tokens.png" alt="Project Context to Custom Context to Tokens To String and PD Save" width="100%">
 
 ## How it works
 - **Pairs:** up to 10 name/value pairs. The node starts with one; the next appears as each name is filled in. Pairs in the middle stay visible so nothing jumps.

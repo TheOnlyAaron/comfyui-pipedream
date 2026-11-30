@@ -2,7 +2,7 @@
 
 Runs the graph once per row of inputs. Each row pairs an input of any type (an image, a prompt, a model, a video) with a short text value, and one Run queues a job per row. Use it for comparison matrices, size or prompt tests and product variants.
 
-![PD Wedge](media/PDWedge.png)
+<img src="media/PDWedge.png" alt="PD Wedge" width="100%">
 
 ## Typical use
 1. Set `token` (for example `product`).
@@ -13,9 +13,9 @@ Runs the graph once per row of inputs. Each row pairs an input of any type (an i
 
 [06 Wedge basics](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/06_wedge_basics) needs no model. [07 Prompt wedge](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/07_prompt_wedge) wedges three prompts. [08 Product matrix](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/08_product_matrix) chains and groups wedges.
 
-![PD Wedge into PD Save](media/group_wedge_save.png)
+<img src="media/group_wedge_save.png" alt="PD Wedge into PD Save" width="100%">
 
-![PD Wedge into PD Save: several outputs in one run, preview outputs, and a token per row](media/PDWedge_demo.gif)
+<img src="media/PDWedge_demo.gif" alt="PD Wedge into PD Save: several outputs in one run, preview outputs, and a token per row" width="100%">
 
 ## How it works
 

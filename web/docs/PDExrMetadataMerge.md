@@ -2,7 +2,7 @@
 
 Combines up to 8 EXR metadata streams into one, frame by frame, later inputs winning. Use it to assemble a stream once (project tokens, your own keys, a plate's header) and send it to several PD Save nodes, or inspect it with PD EXR Metadata Get.
 
-![PD EXR Metadata Merge](media/PDExrMetadataMerge.png)
+<img src="media/PDExrMetadataMerge.png" alt="PD EXR Metadata Merge" width="100%">
 
 ## Typical use
 1. Connect a PD Project Context's `exr_metadata` to the first input.
@@ -11,9 +11,9 @@ Combines up to 8 EXR metadata streams into one, frame by frame, later inputs win
 
 [02 Load and save](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/02_load_and_save) merges a project context with a custom context (`client`) and writes the result into every frame.
 
-![Merge into PD Save and PD EXR Metadata Get](media/group_metadata.png)
+<img src="media/group_metadata.png" alt="Merge into PD Save and PD EXR Metadata Get" width="100%">
 
-![EXR metadata: shown by PD Load, read with PD EXR Metadata Get, set with the context nodes, merged and written back out by PD Save](media/PDExrMetadata_demo.gif)
+<img src="media/PDExrMetadata_demo.gif" alt="EXR metadata: shown by PD Load, read with PD EXR Metadata Get, set with the context nodes, merged and written back out by PD Save" width="100%">
 
 ## How it works
 - **Inputs:** up to 8 streams, from PD Load, a context node, PD Profiler or another merge. A spare input appears after the highest connected one.

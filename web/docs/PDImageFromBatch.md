@@ -2,7 +2,7 @@
 
 Picks one image from a batch (first, last, or by index) with its mask. Use it to pull a single frame out of a sequence or generated batch.
 
-![PD Image From Batch](media/PDImageFromBatch.png)
+<img src="media/PDImageFromBatch.png" alt="PD Image From Batch" width="100%">
 
 ## Typical use
 1. Connect `images` (and `mask` if you have one).
@@ -11,7 +11,7 @@ Picks one image from a batch (first, last, or by index) with its mask. Use it to
 
 [03 Video frames](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/03_video_frames) picks the last image of a batch with `-1`.
 
-![Images to video to frames](media/group_video.png)
+<img src="media/group_video.png" alt="Images to video to frames" width="100%">
 
 ## How it works
 - Negative `index` counts from the end (-1 is the last). `index` is shown only when `mode` is `index`.

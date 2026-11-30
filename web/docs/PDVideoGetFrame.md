@@ -2,7 +2,7 @@
 
 Grabs one frame from a `VIDEO` (first, last, or by index) without decoding the whole clip. Use it for a thumbnail, a last frame to continue from, or a quick check.
 
-![PD Video Get Frame](media/PDVideoGetFrame.png)
+<img src="media/PDVideoGetFrame.png" alt="PD Video Get Frame" width="100%">
 
 ## Typical use
 1. Connect `video`.
@@ -11,7 +11,7 @@ Grabs one frame from a `VIDEO` (first, last, or by index) without decoding the w
 
 [03 Video frames](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/03_video_frames) seeks to the `last` frame.
 
-![Images to video to frames](media/group_video.png)
+<img src="media/group_video.png" alt="Images to video to frames" width="100%">
 
 ## How it works
 - It seeks to the nearest keyframe and decodes only what is needed.

@@ -2,7 +2,7 @@
 
 Wraps an image batch, and optional audio, as an in-memory `VIDEO`. Use it to hand frames to a node that wants a video, such as PD Save's mp4/mov/webm output.
 
-![PD Images To Video](media/PDImagesToVideo.png)
+<img src="media/PDImagesToVideo.png" alt="PD Images To Video" width="100%">
 
 ## Typical use
 1. Connect `images` (and `audio` if you have it) and set `fps`.
@@ -10,7 +10,7 @@ Wraps an image batch, and optional audio, as an in-memory `VIDEO`. Use it to han
 
 [03 Video frames](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/03_video_frames) wraps 48 frames at 24 fps and writes `clip_review.mp4`.
 
-![Images to video to frames](media/group_video.png)
+<img src="media/group_video.png" alt="Images to video to frames" width="100%">
 
 ## How it works
 - Nothing is encoded or written. Writing happens in a save node.

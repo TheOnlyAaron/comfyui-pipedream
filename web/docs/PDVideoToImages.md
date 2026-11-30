@@ -2,7 +2,7 @@
 
 Decodes a `VIDEO` into images, mask, audio and fps, and only the frame range you ask for. Use it instead of decoding a whole clip when you need a few frames.
 
-![PD Video To Images](media/PDVideoToImages.png)
+<img src="media/PDVideoToImages.png" alt="PD Video To Images" width="100%">
 
 ## Typical use
 1. Connect `video` (from PD Load, Load Video or PD Images To Video).
@@ -11,7 +11,7 @@ Decodes a `VIDEO` into images, mask, audio and fps, and only the frame range you
 
 [03 Video frames](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/03_video_frames) decodes 12 frames from frame 12, every 2nd.
 
-![Images to video to frames](media/group_video.png)
+<img src="media/group_video.png" alt="Images to video to frames" width="100%">
 
 ## How it works
 - Decodes `start_frame` to `start_frame + frame_limit x step`. `frame_limit` 0 means all remaining frames.

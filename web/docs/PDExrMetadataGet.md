@@ -2,7 +2,7 @@
 
 Lists an EXR metadata stream on the node and outputs one attribute's value. Use it to check what a plate carries (camera matrices, timecode, a renderer's keys), or to feed one attribute into the graph.
 
-![PD EXR Metadata Get](media/PDExrMetadataGet.png)
+<img src="media/PDExrMetadataGet.png" alt="PD EXR Metadata Get" width="100%">
 
 ## Typical use
 1. Connect PD Load's `exr_metadata` (or a context node's, or PD Profiler's) to `exr_metadata`.
@@ -11,9 +11,9 @@ Lists an EXR metadata stream on the node and outputs one attribute's value. Use 
 
 [02 Load and save](https://github.com/theonlyaaron/comfyui-pipedream/tree/main/workflows/02_load_and_save) reads the metadata of a written sequence back and outputs `shot`.
 
-![Metadata nodes](media/group_metadata.png)
+<img src="media/group_metadata.png" alt="Metadata nodes" width="100%">
 
-![EXR metadata: shown by PD Load, read with PD EXR Metadata Get, set with the context nodes, merged and written back out by PD Save](media/PDExrMetadata_demo.gif)
+<img src="media/PDExrMetadata_demo.gif" alt="EXR metadata: shown by PD Load, read with PD EXR Metadata Get, set with the context nodes, merged and written back out by PD Save" width="100%">
 
 ## How it works
 
