@@ -101,7 +101,7 @@
 # Fixed tokens available to every template; context values override them.
 # Values are strings or numbers. 'frame' is reserved.
 # [tokens.extra]
-# facility = "MAKE"
+# facility = "ComfyUI"
 # show_root = "//nas/shows"
 
 [tokens_to_string]

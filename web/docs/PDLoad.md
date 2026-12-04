@@ -19,9 +19,10 @@ Loads an image, an image sequence or a video from any local or network path, and
 
 ### Getting a file in
 - **Paste a path** into `file` or `base_path`. Quotes are removed, the path is split into folder and name, `path_mode` switches to `absolute` and the file loads. Network files load in place.
-- **Drop files** from Explorer onto the drop zone (anywhere on the node in the classic canvas). Browsers do not reveal a dropped file's path, so the files are copied to ComfyUI's `input/pipedream` folder (overwriting same-named files) and loaded from there in `relative` mode. Drop every frame of a sequence, plus its sidecar for the tokens. For files on a share, paste the path instead.
+- **Drop files** from Explorer onto the drop zone (anywhere on the node in the classic canvas). Where the app reveals a dropped file's path (the ComfyUI desktop app), the file is loaded in place. A browser doesn't, so the files are copied to ComfyUI's `input/pipedream` folder (overwriting same-named files) and loaded from there: in `relative` mode as `pipedream/<name>`, and in `absolute` mode from the copy's full path, so the node stays absolute. Drop every frame of a sequence, plus its sidecar for the tokens. To load a file on a share where it is, paste the path instead.
 - **Copy Path** copies the full path of the file the widgets point at, resolved from `path_mode`, `base_path` and `file`, for Explorer, Finder or Nuke.
-- **load** (or the selection toolbar's run button) runs just this node.
+- **load** (or the selection toolbar's run button) runs just this node. **load all** runs every PD Load in the workflow in one queue, e.g. after opening it; it is also in the canvas menu (*Pipedream: load all PD Loads*).
+- **hide options** leaves just the outputs, the buttons and the preview; **show options** brings the settings back. Values are kept, and the choice is saved with the workflow.
 
 ### Where and what
 - `relative` reads from ComfyUI's input folder; `absolute` from `base_path`. A full path in `file` (such as PD Save's `path`) is used as is and ignores `base_path`.

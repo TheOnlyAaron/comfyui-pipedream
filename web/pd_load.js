@@ -19,12 +19,18 @@ import { chain, copyText, findWidget, showSlots, showWidgets, trackPreviewMedia 
 /*      dragged from Explorer.  Browsers do not reveal a dropped file's */
 /*      path, so the files are uploaded to ComfyUI's input/pipedream    */
 /*      folder (all frames of a sequence, sidecar included) and loaded  */
-/*      from there in relative mode.  Where the browser does expose    */
-/*      the path (File.path, older Electron), it is loaded in place.   */
+/*      from there (in absolute mode, by the copy's full path).        */
+/*      The desktop app gives the path, so files load in place there. */
 /*    - Multi-frame loads preview as a playable video.                 */
 /* ------------------------------------------------------------------ */
 
 const VIDEO_FORMATS = ["mp4", "mov", "webm", "mkv"];
+const COMPACT = "pd_compact";
+// Hidden in the compact view: everything but the load and view buttons,
+// the preview and the outputs.
+const OPTION_WIDGETS = ["path_mode", "base_path", "file", "format", "start_frame", "frame_count",
+                        "every_nth", "sequence_mode", "fps_from_file", "fps", "exr_colorspace",
+                        "load_display", "Copy Path", "drop_zone"];
 const ABSOLUTE = /^([A-Za-z]:[\\/]|\\\\|\/\/|\/)/;
 
 function sync(node) {
@@ -34,12 +40,17 @@ function sync(node) {
         const mode = findWidget(node, "path_mode")?.value;
         const format = findWidget(node, "format")?.value;
         const isImage = format !== "auto" && !VIDEO_FORMATS.includes(format);
-        showWidgets(node, {
+        const rules = Object.fromEntries(OPTION_WIDGETS.map((name) => [name, true]));
+        Object.assign(rules, {
             base_path: mode === "absolute",
             sequence_mode: !VIDEO_FORMATS.includes(format),
             fps_from_file: !isImage,
             exr_colorspace: format === "auto" || format === "exr",
         });
+        if (node.properties?.[COMPACT]) for (const name of OPTION_WIDGETS) rules[name] = false;
+        showWidgets(node, rules);
+        const toggle = findWidget(node, "options");
+        if (toggle) toggle.label = node.properties?.[COMPACT] ? "show options" : "hide options";
         // Outputs can only be hidden from the end: exr_metadata (last) shown keeps audio shown.
         const exr = format === "auto" || format === "exr";
         showSlots(node, "output", { audio: !isImage || exr, exr_metadata: exr });
@@ -65,6 +76,35 @@ function setValue(node, name, value) {
 /** Run just this node (PD Load is an output node), like the toolbar's run button. */
 function runNode(node) {
     return app.queuePrompt(0, 1, [String(node.id)]);
+}
+
+/** Every PD Load in the workflow (subgraphs included), run together in one queue. */
+export function loadAll() {
+    const ids = [];
+    const visit = (graph, prefix) => {
+        for (const node of graph?._nodes ?? []) {
+            if (node.mode === 2 || node.mode === 4) continue;  // muted or bypassed
+            const id = prefix + String(node.id);
+            if (node.comfyClass === "PDLoad") ids.push(id);
+            if (node.subgraph) visit(node.subgraph, id + ":");
+        }
+    };
+    visit(app.rootGraph ?? app.graph, "");
+    if (!ids.length) {
+        toast("info", "No PD Load in this workflow.");
+        return null;
+    }
+    return app.queuePrompt(0, 1, ids);
+}
+
+/** The path the desktop app (Electron) gives for a dropped file, or "". */
+function droppedPath(file) {
+    try {
+        return file.path || window.electronAPI?.getPathForFile?.(file) ||
+            window.electronAPI?.webUtils?.getPathForFile?.(file) || "";
+    } catch {
+        return "";
+    }
 }
 
 /**
@@ -145,11 +185,13 @@ async function onFilesDropped(node, fileList) {
         toast("warn", "Drop an image, sequence or video file.");
         return;
     }
-    if (media[0].path) {
-        setValue(node, "file", media[0].path);
+    const local = droppedPath(media[0]);
+    if (local) {
+        setValue(node, "file", local);
         await onPathEdited(node, "file");
         return;
     }
+    const absolute = findWidget(node, "path_mode")?.value === "absolute";
     toast("info", files.length > 1 ? `Uploading ${files.length} files to input/${UPLOAD_SUBFOLDER}...`
                                    : `Uploading ${files[0].name} to input/${UPLOAD_SUBFOLDER}...`);
     let picked = null;
@@ -162,11 +204,35 @@ async function onFilesDropped(node, fileList) {
         toast("error", `Upload failed: ${error.message ?? error}`);
         return;
     }
+    if (absolute) {
+        // Stay absolute: point at the uploaded copy's full path.
+        const full = await resolvePath({ path_mode: "relative", base_path: "", file: picked });
+        if (full) {
+            setValue(node, "file", full);
+            await onPathEdited(node, "file");
+            return;
+        }
+    }
     setValue(node, "path_mode", "relative");
     setValue(node, "file", picked);
     sync(node);
     node.setDirtyCanvas?.(true, true);
     runNode(node);
+}
+
+/** The full path the server resolves for these widget values, or "". */
+async function resolvePath(values) {
+    try {
+        const response = await api.fetchApi("/pipedream/load/path", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ last: "", ...values }),
+        });
+        const result = await response.json();
+        return result.error ? "" : result.path || "";
+    } catch {
+        return "";
+    }
 }
 
 const LAST_LOADED = "pd_last_loaded";
@@ -249,6 +315,10 @@ function addDropZone(node) {
 app.registerExtension({
     name: "Pipedream.Load",
 
+    getCanvasMenuItems() {
+        return [{ content: "Pipedream: load all PD Loads", callback: loadAll }];
+    },
+
     async nodeCreated(node) {
         if (node.comfyClass !== "PDLoad") return;
 
@@ -265,6 +335,21 @@ app.registerExtension({
                                       { serialize: false });
         button.serialize = false;
         button.tooltip = "Run just this node to check what it loads (preview and info below).";
+
+        const loadAllButton = node.addWidget("button", "load all", null, () => loadAll(),
+                                             { serialize: false });
+        loadAllButton.serialize = false;
+        loadAllButton.tooltip = "Run every PD Load in the workflow, e.g. after opening it.";
+
+        const options = node.addWidget("button", "options", null, () => {
+            node.properties ??= {};
+            node.properties[COMPACT] = !node.properties[COMPACT];
+            sync(node);
+            node.setDirtyCanvas?.(true, true);
+        }, { serialize: false });
+        options.serialize = false;
+        options.label = "hide options";
+        options.tooltip = "Hide the settings, leaving the preview and the outputs; the settings keep their values.";
 
         const copyButton = node.addWidget("button", "Copy Path", null, () => copyPath(node),
                                              { serialize: false });

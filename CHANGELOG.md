@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.3 (2026-12-04)
+
+### PD Load
+- **load all** button and canvas menu entry (*Pipedream: load all PD Loads*):
+  runs every PD Load in the workflow in one queue, e.g. after opening it
+- **hide options** / **show options**: a compact view with just the outputs,
+  the buttons and the preview; values are kept and the choice is saved
+- Dropping a file in `absolute` mode keeps the node absolute: the desktop
+  app's file path is used when it gives one, otherwise the uploaded copy's
+  full path
+
+### PD Sound
+- Runs of selected nodes (PD Load's **load**, **load all**, the toolbar's
+  run selected) no longer play the queue-finished sound, unless the PD Sound
+  is one of the nodes run
+
+### Docs
+- Example values and screenshots use `ComfyUI` as the client and facility
+  name
+
 ## 0.3.2 (2026-11-30)
 
 ### Fix
