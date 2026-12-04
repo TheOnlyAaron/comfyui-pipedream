@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.3 (unreleased)
+## 0.3.3 (2026-12-04)
 
 ### PD Load
 - **load all** button and canvas menu entry (*Pipedream: load all PD Loads*):
