@@ -449,7 +449,7 @@ def example_toml() -> str:
         if key == EXTRA_KEY:
             lines += ["", *textwrap.wrap(spec.description, 78, initial_indent="# ",
                                          subsequent_indent="# "), f"# [{EXTRA_KEY}]",
-                      '# facility = "MAKE"', '# show_root = "//nas/shows"']
+                      '# facility = "ComfyUI"', '# show_root = "//nas/shows"']
             continue
         section, name = key.split(".", 1)
         if section != table:

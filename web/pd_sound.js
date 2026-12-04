@@ -163,7 +163,15 @@ app.registerExtension({
             const previous = armed;
             let info = null;
             try {
-                info = newInfo(collectNodes(args[1]?.output));
+                // A partial run (PD Load's load button, Run selected) only plays
+                // sound nodes it targets: loading one file isn't "the queue".
+                const targets = args[2]?.partialExecutionTargets;
+                const nodes = collectNodes(args[1]?.output);
+                if (Array.isArray(targets) && targets.length) {
+                    const wanted = new Set(targets.map(String));
+                    for (const id of [...nodes.keys()]) if (!wanted.has(id)) nodes.delete(id);
+                }
+                info = newInfo(nodes);
                 pending = info;
                 const finisher = [...info.nodes.values()].find((e) => e.mode === "finished");
                 if (finisher) armed = finisher.settings;

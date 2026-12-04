@@ -266,19 +266,19 @@ class TestTokens(SettingsCase):
     def test_extra_tokens(self):
         user = self.write("user.toml", '[tokens.extra]\nfacility = "USER"\nsite = "LA"\n')
         facility = self.write(
-            "fac.toml", '[tokens.extra]\nfacility = "MAKE"\nshow_root = "//nas/shows"\n'
+            "fac.toml", '[tokens.extra]\nfacility = "ComfyUI"\nshow_root = "//nas/shows"\n'
                         'year = 2026\nframe = "x"\nbad = true\n')
         self.load(user, facility)
         extra = settings.get("tokens.extra")
-        self.assertEqual(extra, {"facility": "MAKE", "site": "LA",
+        self.assertEqual(extra, {"facility": "ComfyUI", "site": "LA",
                                  "show_root": "//nas/shows", "year": "2026"})
         self.assertWarned("tokens.extra.frame", "reserved")
         self.assertWarned("tokens.extra.bad", "string or number")
         tpl = "{show_root}/{facility}_{site}_{year}_{shot}"
         self.assertEqual(tokens.resolve_tokens(tpl, {"shot": "sh010", "site": "NY"}),
-                         "//nas/shows/MAKE_NY_2026_sh010")
+                         "//nas/shows/ComfyUI_NY_2026_sh010")
         ref = tokens.format_token_reference({"site": "NY"})
-        self.assertRegex(ref, r'\{facility\} += "MAKE" \(settings\)')
+        self.assertRegex(ref, r'\{facility\} += "ComfyUI" \(settings\)')
         self.assertNotIn('"LA"', ref)
 
     def test_date_time_formats(self):
@@ -325,7 +325,7 @@ class TestExampleFile(SettingsCase):
             if key != settings.EXTRA_KEY:
                 self.assertEqual(settings.get(key), spec.default, key)
         self.assertEqual(settings.get("tokens.extra"),
-                         {"facility": "MAKE", "show_root": "//nas/shows"})
+                         {"facility": "ComfyUI", "show_root": "//nas/shows"})
 
 
 if __name__ == "__main__":

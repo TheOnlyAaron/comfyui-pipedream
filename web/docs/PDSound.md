@@ -20,6 +20,7 @@ The clip has no sound as a GIF: [play it with sound](media/PDSound_demo.mp4).
 ### When it plays
 - **node reached** plays when the node runs, so several nodes can announce stages, each with its own sound.
 - **queue finished** plays once the queue drains. A node with nothing connected always waits for the queue, whatever `play_when` says.
+- Runs of selected nodes only (PD Load's **load** and **load all**, the selection toolbar's run button) don't play it, unless the PD Sound is one of the nodes run.
 - Cached nodes do not run and are not forced to; `when_cached` also plays for them. The widget is hidden in **queue finished** mode.
 - If a run fails, `error_tone` plays a buzzer instead. If the queue is interrupted, nothing plays.
 - `enabled` turns the node off.
